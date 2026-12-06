@@ -17,7 +17,10 @@ model User {
   username    String   @unique
   first_name  String
   last_name   String
-  password    String
+  /// Null for users provisioned from Clerk (no local password).
+  password    String?
+  /// Clerk user id (`user_...`) when authenticated via Clerk JWT.
+  clerk_id    String?  @unique
   avatar_url  String?
   bio         String?
   location    String?  // PostGIS geometry as string
