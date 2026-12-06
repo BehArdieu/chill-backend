@@ -11,14 +11,19 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { EventsService } from './events.service';
+import { EventMessagesService } from './event-messages.service';
 import { CreateEventDto } from './dto/create-event.dto';
+import { CreateEventMessageDto } from './dto/create-event-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { parsePassionQuery } from '../common/passion-slugs';
 
 @ApiTags('events')
 @Controller('events')
 export class EventsController {
-  constructor(private readonly eventsService: EventsService) {}
+  constructor(
+    private readonly eventsService: EventsService,
+    private readonly eventMessagesService: EventMessagesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Liste des événements' })
@@ -120,6 +125,33 @@ export class EventsController {
       success: true,
       message: result.message,
     };
+  }
+
+  @Get(':id/messages')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Fil de messages de l’événement' })
+  @ApiResponse({ status: 200, description: 'Messages du plus ancien au plus récent' })
+  @ApiResponse({ status: 403, description: 'Réservé au créateur et aux inscrits' })
+  @ApiResponse({ status: 404, description: 'Événement non trouvé' })
+  async listMessages(@Param('id') id: string, @Request() req) {
+    return this.eventMessagesService.list(id, req.user.id);
+  }
+
+  @Post(':id/messages')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Publier un message sur l’événement' })
+  @ApiResponse({ status: 201, description: 'Message créé' })
+  @ApiResponse({ status: 400, description: 'Texte vide ou trop long' })
+  @ApiResponse({ status: 403, description: 'Réservé au créateur et aux inscrits' })
+  @ApiResponse({ status: 404, description: 'Événement non trouvé' })
+  async createMessage(
+    @Param('id') id: string,
+    @Body() dto: CreateEventMessageDto,
+    @Request() req,
+  ) {
+    return this.eventMessagesService.create(id, req.user.id, dto.body);
   }
 
   @Get(':id/participants')
