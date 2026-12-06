@@ -1,18 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { ArrayUnique, IsArray, IsIn, IsString } from 'class-validator';
+import { PASSION_SLUGS } from '../../common/passion-slugs';
 
-export const PASSION_SLUGS = [
-  'sport',
-  'musique',
-  'jeux',
-  'cuisine',
-  'art',
-  'lecture',
-  'cinema',
-  'voyage',
-  'fitness',
-  'photo',
-] as const;
+export { PASSION_SLUGS };
 
 export class UpdatePassionsDto {
   @ApiProperty({

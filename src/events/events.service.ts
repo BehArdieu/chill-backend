@@ -2,6 +2,13 @@ import { Injectable, NotFoundException, ConflictException } from '@nestjs/common
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
 
+function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
+  return {
+    ...event,
+    participants_count: event._count.participants,
+  };
+}
+
 @Injectable()
 export class EventsService {
   constructor(private prisma: PrismaService) {}
@@ -50,6 +57,7 @@ export class EventsService {
         title: true,
         description: true,
         category: true,
+        passion: true,
         start_date: true,
         end_date: true,
         address: true,
@@ -85,7 +93,7 @@ export class EventsService {
       orderBy: { start_date: 'asc' },
     });
 
-    return events;
+    return events.map(withParticipantCount);
   }
 
   async findOne(id: string) {
@@ -96,6 +104,7 @@ export class EventsService {
         title: true,
         description: true,
         category: true,
+        passion: true,
         start_date: true,
         end_date: true,
         address: true,
@@ -147,7 +156,7 @@ export class EventsService {
       throw new NotFoundException('Événement non trouvé');
     }
 
-    return event;
+    return withParticipantCount(event);
   }
 
   async create(createEventDto: CreateEventDto, userId: string) {
@@ -155,6 +164,7 @@ export class EventsService {
       title,
       description,
       category,
+      passion,
       start_date,
       end_date,
       address,
@@ -168,10 +178,11 @@ export class EventsService {
         title,
         description,
         category,
+        passion,
         start_date: new Date(start_date),
         end_date: end_date ? new Date(end_date) : null,
         address,
-        max_participants: max_participants ? parseInt(max_participants) : null,
+        max_participants,
         is_public,
         created_by: userId,
         community_id,
@@ -181,6 +192,7 @@ export class EventsService {
         title: true,
         description: true,
         category: true,
+        passion: true,
         start_date: true,
         end_date: true,
         address: true,
@@ -213,7 +225,7 @@ export class EventsService {
       },
     });
 
-    return event;
+    return withParticipantCount(event);
   }
 
   async join(id: string, userId: string, status: string = 'going') {
