@@ -64,6 +64,21 @@ export class UsersService {
     return updatedUser;
   }
 
+  async replacePushToken(userId: string, token: string) {
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { expo_push_token: token },
+        select: { id: true },
+      });
+    } catch (error) {
+      if (error?.code === 'P2025') {
+        throw new NotFoundException('Utilisateur non trouvé');
+      }
+      throw error;
+    }
+  }
+
   async replacePassions(userId: string, passions: string[]) {
     try {
       return await this.prisma.user.update({
