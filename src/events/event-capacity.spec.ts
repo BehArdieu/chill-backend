@@ -1,6 +1,12 @@
-import { joinConflict, participantName, spotsLeft } from './event-capacity';
+import { isEventOrganizer, joinConflict, participantName, spotsLeft } from './event-capacity';
 
 describe('capacité des événements', () => {
+  it('reconnaît l’organisateur sans tenir compte de la casse', () => {
+    expect(isEventOrganizer('AbC', 'abc')).toBe(true);
+    expect(isEventOrganizer('other', 'abc')).toBe(false);
+    expect(isEventOrganizer(null, 'abc')).toBe(false);
+  });
+
   it('autorise le join sous la limite et le refuse sinon', () => {
     expect(joinConflict(false, 2, 3)).toBeNull();
     expect(joinConflict(true, 1, 3)).toBe('already');

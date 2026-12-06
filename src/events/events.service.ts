@@ -1,7 +1,7 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
-import { joinConflict, participantName, spotsLeft } from './event-capacity';
+import { isEventOrganizer, joinConflict, participantName, spotsLeft } from './event-capacity';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -245,8 +245,10 @@ export class EventsService {
       // La base Supabase stocke events.id en uuid, alors que Prisma lie le
       // paramètre en text. `uuid = text` lève 42883 et le join répond 500.
       // Comparer en text couvre aussi un id text créé par les migrations.
-      const locked = await tx.$queryRaw<Array<{ id: string; max_participants: number | null }>>`
-        SELECT "id"::text AS id, "max_participants"
+      const locked = await tx.$queryRaw<
+        Array<{ id: string; created_by: string | null; max_participants: number | null }>
+      >`
+        SELECT "id"::text AS id, "created_by"::text AS created_by, "max_participants"
         FROM "events"
         WHERE "id"::text = ${id}
         FOR UPDATE
@@ -254,6 +256,9 @@ export class EventsService {
       const event = locked[0];
       if (!event) {
         throw new NotFoundException('Événement non trouvé');
+      }
+      if (isEventOrganizer(event.created_by, userId)) {
+        throw new ForbiddenException('Vous ne pouvez pas rejoindre un événement que vous organisez');
       }
 
       const existingParticipant = await tx.eventParticipant.findUnique({
