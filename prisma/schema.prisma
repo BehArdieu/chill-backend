@@ -26,6 +26,8 @@ model User {
   location    String?  // PostGIS geometry as string
   birth_date  DateTime?
   interests   String[]
+  /// Slugs de passions. Toujours un tableau, vide par défaut.
+  passions    String[] @default([])
   is_verified Boolean @default(false)
   is_active   Boolean  @default(true)
   created_at  DateTime @default(now())
