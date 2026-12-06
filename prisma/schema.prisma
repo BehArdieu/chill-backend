@@ -154,6 +154,19 @@ model EventPushReminder {
   @@map("event_push_reminders")
 }
 
+/// Fil de discussion d’un événement. Pas de pièce jointe, pas d’édition.
+model EventMessage {
+  id         String   @id @default(uuid()) @db.Uuid
+  event_id   String   @db.Uuid
+  author_id  String   @db.Uuid
+  body       String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([event_id, created_at])
+  @@index([author_id])
+  @@map("event_messages")
+}
+
 // 📝 Posts Table
 model Post {
   id           String   @id @default(uuid())
