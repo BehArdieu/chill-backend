@@ -86,7 +86,7 @@ export class EventsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Participer à un événement' })
   @ApiResponse({ status: 200, description: 'Participation réussie' })
-  @ApiResponse({ status: 409, description: 'Événement complet' })
+  @ApiResponse({ status: 409, description: 'Déjà inscrit ou événement complet' })
   async join(
     @Param('id') id: string,
     @Body('status') status: string = 'going',

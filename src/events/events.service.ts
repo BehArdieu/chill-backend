@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
+import { joinConflict, participantName, spotsLeft } from './event-capacity';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -135,18 +136,16 @@ export class EventsService {
           select: { participants: true },
         },
         participants: {
-          include: {
+          select: {
             user: {
               select: {
                 id: true,
                 username: true,
                 first_name: true,
                 last_name: true,
-                avatar_url: true,
               },
             },
           },
-          take: 10,
           orderBy: { joined_at: 'desc' },
         },
       },
@@ -156,7 +155,15 @@ export class EventsService {
       throw new NotFoundException('Événement non trouvé');
     }
 
-    return withParticipantCount(event);
+    const presented = withParticipantCount(event);
+    return {
+      ...presented,
+      participants: event.participants.map((participant) => ({
+        id: participant.user.id,
+        name: participantName(participant.user),
+      })),
+      spots_left: spotsLeft(presented.participants_count, event.max_participants),
+    };
   }
 
   async create(createEventDto: CreateEventDto, userId: string) {
@@ -229,61 +236,48 @@ export class EventsService {
   }
 
   async join(id: string, userId: string, status: string = 'going') {
-    // Check if event exists
-    const event = await this.prisma.event.findUnique({
-      where: { id },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string; max_participants: number | null }>>`
+        SELECT "id", "max_participants" FROM "events" WHERE "id" = ${id} FOR UPDATE
+      `;
+      const event = locked[0];
+      if (!event) {
+        throw new NotFoundException('Événement non trouvé');
+      }
 
-    if (!event) {
-      throw new NotFoundException('Événement non trouvé');
-    }
-
-    // Check if user is already participating
-    const existingParticipant = await this.prisma.eventParticipant.findUnique({
-      where: {
-        event_id_user_id: {
-          event_id: id,
-          user_id: userId,
-        },
-      },
-    });
-
-    if (existingParticipant) {
-      // Update status
-      await this.prisma.eventParticipant.update({
+      const existingParticipant = await tx.eventParticipant.findUnique({
         where: {
           event_id_user_id: {
             event_id: id,
             user_id: userId,
           },
         },
-        data: { status },
       });
-
-      return { message: 'Statut de participation mis à jour' };
-    }
-
-    // Check max participants
-    if (event.max_participants) {
-      const participantCount = await this.prisma.eventParticipant.count({
-        where: { event_id: id, status: 'going' },
+      const participantsCount = await tx.eventParticipant.count({
+        where: { event_id: id },
       });
-
-      if (participantCount >= event.max_participants) {
+      const conflict = joinConflict(
+        Boolean(existingParticipant),
+        participantsCount,
+        event.max_participants,
+      );
+      if (conflict === 'already') {
+        throw new ConflictException('Déjà inscrit à cet événement');
+      }
+      if (conflict === 'full') {
         throw new ConflictException('Événement complet');
       }
-    }
 
-    // Add participant
-    await this.prisma.eventParticipant.create({
-      data: {
-        event_id: id,
-        user_id: userId,
-        status,
-      },
+      await tx.eventParticipant.create({
+        data: {
+          event_id: id,
+          user_id: userId,
+          status: status || 'going',
+        },
+      });
+
+      return { message: 'Vous participez maintenant à cet événement' };
     });
-
-    return { message: 'Vous participez maintenant à cet événement' };
   }
 
   async leave(id: string, userId: string) {
