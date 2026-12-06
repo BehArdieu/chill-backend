@@ -142,6 +142,18 @@ model EventParticipant {
   @@map("event_participants")
 }
 
+/// Rappel Expo déjà réclamé : une ligne par personne et par événement.
+/// Clé primaire composite, pas d'uuid aléatoire : c'est elle qui empêche le doublon.
+model EventPushReminder {
+  event_id String   @db.Uuid
+  user_id  String   @db.Uuid
+  sent_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([event_id, user_id])
+  @@index([user_id])
+  @@map("event_push_reminders")
+}
+
 // 📝 Posts Table
 model Post {
   id           String   @id @default(uuid())
