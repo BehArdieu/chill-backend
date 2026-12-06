@@ -13,6 +13,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@ne
 import { EventsService } from './events.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { parsePassionQuery } from '../common/passion-slugs';
 
 @ApiTags('events')
 @Controller('events')
@@ -26,6 +27,11 @@ export class EventsController {
   @ApiQuery({ name: 'start_date', required: false, description: 'Date de début' })
   @ApiQuery({ name: 'end_date', required: false, description: 'Date de fin' })
   @ApiQuery({ name: 'search', required: false, description: 'Recherche' })
+  @ApiQuery({
+    name: 'passions',
+    required: false,
+    description: 'Slugs séparés par des virgules. Les slugs inconnus sont ignorés.',
+  })
   @ApiQuery({ name: 'limit', required: false, description: 'Nombre de résultats' })
   @ApiQuery({ name: 'offset', required: false, description: 'Décalage' })
   @ApiResponse({ status: 200, description: 'Liste des événements' })
@@ -35,6 +41,7 @@ export class EventsController {
     @Query('start_date') start_date?: string,
     @Query('end_date') end_date?: string,
     @Query('search') search?: string,
+    @Query('passions') passions?: string,
     @Query('limit') limit: string = '20',
     @Query('offset') offset: string = '0',
   ) {
@@ -46,6 +53,7 @@ export class EventsController {
       parseInt(limit),
       parseInt(offset),
       search,
+      parsePassionQuery(passions),
     );
 
     return {

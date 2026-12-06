@@ -22,6 +22,7 @@ export class EventsService {
     limit: number = 20,
     offset: number = 0,
     search?: string,
+    passions?: string[],
   ) {
     const where: any = {
       is_active: true,
@@ -49,6 +50,10 @@ export class EventsService {
         { title: { contains: search, mode: 'insensitive' } },
         { description: { contains: search, mode: 'insensitive' } },
       ];
+    }
+
+    if (passions) {
+      where.passion = { in: passions };
     }
 
     const events = await this.prisma.event.findMany({
