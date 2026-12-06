@@ -111,6 +111,7 @@ export class AuthService {
         first_name: true,
         last_name: true,
         is_active: true,
+        passions: true,
       },
     });
 

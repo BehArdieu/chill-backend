@@ -2,6 +2,16 @@ import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/commo
 import { PrismaService } from '../common/prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 
+const profileSelect = {
+  id: true,
+  email: true,
+  username: true,
+  first_name: true,
+  last_name: true,
+  is_active: true,
+  passions: true,
+} as const;
+
 @Injectable()
 export class UsersService {
   constructor(private prisma: PrismaService) {}
@@ -51,6 +61,21 @@ export class UsersService {
     });
 
     return updatedUser;
+  }
+
+  async replacePassions(userId: string, passions: string[]) {
+    try {
+      return await this.prisma.user.update({
+        where: { id: userId },
+        data: { passions },
+        select: profileSelect,
+      });
+    } catch (error) {
+      if (error?.code === 'P2025') {
+        throw new NotFoundException('Utilisateur non trouvé');
+      }
+      throw error;
+    }
   }
 
   async search(query: string, limit: number = 10, offset: number = 0) {

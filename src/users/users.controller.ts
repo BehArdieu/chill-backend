@@ -2,6 +2,7 @@ import {
   Controller, 
   Get, 
   Put, 
+  Patch,
   Param, 
   Body, 
   Query, 
@@ -11,12 +12,28 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdatePassionsDto } from './dto/update-passions.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @ApiTags('users')
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  @Patch('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Remplacer les passions de l\'utilisateur connecté' })
+  @ApiResponse({ status: 200, description: 'Passions mises à jour' })
+  @ApiResponse({ status: 400, description: 'Slug non autorisé' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  async updatePassions(@Body() dto: UpdatePassionsDto, @Request() req) {
+    const user = await this.usersService.replacePassions(req.user.id, dto.passions);
+    return {
+      success: true,
+      data: user,
+    };
+  }
 
   @Get(':id')
   @ApiOperation({ summary: 'Profil d\'un utilisateur' })
