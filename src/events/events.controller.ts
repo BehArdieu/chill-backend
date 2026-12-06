@@ -71,6 +71,7 @@ export class EventsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Créer un événement' })
   @ApiResponse({ status: 201, description: 'Événement créé' })
+  @ApiResponse({ status: 400, description: 'Passion invalide ou max_participants absent' })
   async create(@Body() createEventDto: CreateEventDto, @Request() req) {
     const event = await this.eventsService.create(createEventDto, req.user.id);
     return {

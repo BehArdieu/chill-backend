@@ -99,6 +99,8 @@ model Event {
   title            String
   description      String?
   category         String
+  /// Slug de passion. Null pour les événements créés avant ce champ.
+  passion          String?
   start_date       DateTime
   end_date         DateTime?
   location         String?   // PostGIS geometry as string
