@@ -242,8 +242,14 @@ export class EventsService {
 
   async join(id: string, userId: string, status: string = 'going') {
     return this.prisma.$transaction(async (tx) => {
+      // La base Supabase stocke events.id en uuid, alors que Prisma lie le
+      // paramètre en text. `uuid = text` lève 42883 et le join répond 500.
+      // Comparer en text couvre aussi un id text créé par les migrations.
       const locked = await tx.$queryRaw<Array<{ id: string; max_participants: number | null }>>`
-        SELECT "id", "max_participants" FROM "events" WHERE "id" = ${id} FOR UPDATE
+        SELECT "id"::text AS id, "max_participants"
+        FROM "events"
+        WHERE "id"::text = ${id}
+        FOR UPDATE
       `;
       const event = locked[0];
       if (!event) {
