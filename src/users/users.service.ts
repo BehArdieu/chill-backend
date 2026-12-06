@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { toMyEvent } from './my-event';
 
 const profileSelect = {
   id: true,
@@ -166,5 +167,37 @@ export class UsersService {
     });
 
     return events;
+  }
+
+  async myEvents(userId: string) {
+    const select = {
+      id: true,
+      title: true,
+      passion: true,
+      start_date: true,
+      max_participants: true,
+      _count: { select: { participants: true } },
+    } as const;
+
+    const [created, joined] = await Promise.all([
+      this.prisma.event.findMany({
+        where: { created_by: userId },
+        select,
+        orderBy: { start_date: 'asc' },
+      }),
+      this.prisma.event.findMany({
+        where: {
+          created_by: { not: userId },
+          participants: { some: { user_id: userId } },
+        },
+        select,
+        orderBy: { start_date: 'asc' },
+      }),
+    ]);
+
+    return {
+      created: created.map(toMyEvent),
+      joined: joined.map(toMyEvent),
+    };
   }
 }
