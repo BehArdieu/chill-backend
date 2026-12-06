@@ -1,0 +1,5 @@
+[build]
+buildCommand = "npm run build && npm run db:generate"
+
+[deploy]
+startCommand = "npm run start:migrate"
