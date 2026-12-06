@@ -1,3 +1,10 @@
+export function isEventOrganizer(createdBy: string | null, userId: string): boolean {
+  if (!createdBy) {
+    return false;
+  }
+  return createdBy.toLowerCase() === userId.toLowerCase();
+}
+
 export function joinConflict(
   alreadyJoined: boolean,
   participantsCount: number,
