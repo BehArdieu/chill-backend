@@ -28,6 +28,8 @@ model User {
   interests   String[]
   /// Slugs de passions. Toujours un tableau, vide par défaut.
   passions    String[] @default([])
+  /// Token Expo Push de l'appareil courant. Null : aucune notification envoyée.
+  expo_push_token String?
   is_verified Boolean @default(false)
   is_active   Boolean  @default(true)
   created_at  DateTime @default(now())

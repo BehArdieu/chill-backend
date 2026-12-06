@@ -3,16 +3,20 @@ import {
   Get, 
   Put, 
   Patch,
+  Post,
   Param, 
   Body, 
   Query, 
   UseGuards, 
-  Request 
+  Request,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdatePassionsDto } from './dto/update-passions.dto';
+import { SavePushTokenDto } from './dto/save-push-token.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @ApiTags('users')
@@ -33,6 +37,19 @@ export class UsersController {
       success: true,
       data: user,
     };
+  }
+
+  @Post('me/push-token')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Remplacer le token Expo Push de l\'utilisateur connecté' })
+  @ApiResponse({ status: 200, description: 'Token enregistré' })
+  @ApiResponse({ status: 400, description: 'Token Expo Push invalide' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  async savePushToken(@Body() dto: SavePushTokenDto, @Request() req) {
+    await this.usersService.replacePushToken(req.user.id, dto.token);
+    return { success: true };
   }
 
   @Get(':id')

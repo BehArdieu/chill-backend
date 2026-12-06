@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException } 
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { isEventOrganizer, joinConflict, participantName, spotsLeft } from './event-capacity';
+import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -241,7 +242,7 @@ export class EventsService {
   }
 
   async join(id: string, userId: string, status: string = 'going') {
-    return this.prisma.$transaction(async (tx) => {
+    const joined = await this.prisma.$transaction(async (tx) => {
       // La base Supabase stocke events.id en uuid, alors que Prisma lie le
       // paramètre en text. `uuid = text` lève 42883 et le join répond 500.
       // Comparer en text couvre aussi un id text créé par les migrations.
@@ -294,6 +295,48 @@ export class EventsService {
 
       return { message: 'Vous participez maintenant à cet événement' };
     });
+
+    await this.notifyCreatorOfJoin(id, userId);
+    return joined;
+  }
+
+  private async notifyCreatorOfJoin(eventId: string, userId: string) {
+    try {
+      const [event, joiner] = await Promise.all([
+        this.prisma.event.findUnique({
+          where: { id: eventId },
+          select: {
+            title: true,
+            created_by: true,
+            created_by_user: { select: { expo_push_token: true } },
+          },
+        }),
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { username: true, first_name: true, last_name: true },
+        }),
+      ]);
+      if (!event || !joiner) {
+        return;
+      }
+
+      const message = creatorJoinPush({
+        creatorId: event.created_by,
+        creatorToken: event.created_by_user.expo_push_token,
+        joinerId: userId,
+        joiner,
+        eventTitle: event.title,
+      });
+      if (!message) {
+        return;
+      }
+
+      await sendExpoPush(message);
+    } catch {
+      // Le join est déjà validé. L'absence de token ou une erreur Expo
+      // ne change pas la réponse 200.
+      console.error('Notification Expo non envoyée');
+    }
   }
 
   async leave(id: string, userId: string) {
