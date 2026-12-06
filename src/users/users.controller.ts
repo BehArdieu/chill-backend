@@ -107,6 +107,16 @@ export class UsersController {
     };
   }
 
+  @Get('me/events')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Événements créés et rejoints par l\'utilisateur connecté' })
+  @ApiResponse({ status: 200, description: '{ created, joined }' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  async myEvents(@Request() req) {
+    return this.usersService.myEvents(req.user.id);
+  }
+
   @Get(':id/events')
   @ApiOperation({ summary: 'Événements d\'un utilisateur' })
   @ApiQuery({ name: 'status', required: false, description: 'Statut de participation' })
