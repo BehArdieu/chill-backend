@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/commo
 import { PrismaService } from '../common/prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { toMyEvent } from './my-event';
+import { publicProfileSelect, toPublicProfile } from './public-profile';
 
 const profileSelect = {
   id: true,
@@ -20,23 +21,14 @@ export class UsersService {
   async findById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
-      select: {
-        id: true,
-        username: true,
-        first_name: true,
-        last_name: true,
-        avatar_url: true,
-        bio: true,
-        interests: true,
-        created_at: true,
-      },
+      select: publicProfileSelect,
     });
 
     if (!user) {
       throw new NotFoundException('Utilisateur non trouvé');
     }
 
-    return user;
+    return toPublicProfile(user);
   }
 
   async update(id: string, updateUserDto: UpdateUserDto, currentUserId: string) {
