@@ -53,15 +53,14 @@ export class UsersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Profil d\'un utilisateur' })
-  @ApiResponse({ status: 200, description: 'Profil utilisateur' })
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Profil public d\'un utilisateur' })
+  @ApiResponse({ status: 200, description: '{ id, name, passions }' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
   @ApiResponse({ status: 404, description: 'Utilisateur non trouvé' })
   async findOne(@Param('id') id: string) {
-    const user = await this.usersService.findById(id);
-    return {
-      success: true,
-      data: user,
-    };
+    return this.usersService.findById(id);
   }
 
   @Put(':id')
