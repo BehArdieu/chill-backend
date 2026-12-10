@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { sendExpoPush } from '../notifications/expo-push';
 import { isEventOrganizer } from './event-capacity';
@@ -88,26 +88,29 @@ export class EventMessagesService {
   private async assertCanAccess(eventId: string, userId: string) {
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
-      select: { created_by: true },
+      select: { created_by: true, is_active: true },
     });
     if (!event) {
       throw new NotFoundException('Événement non trouvé');
     }
-    if (isEventOrganizer(event.created_by, userId)) {
-      return;
-    }
 
-    const participant = await this.prisma.eventParticipant.findUnique({
-      where: {
-        event_id_user_id: {
-          event_id: eventId,
-          user_id: userId,
+    const creator = isEventOrganizer(event.created_by, userId);
+    if (!creator) {
+      const participant = await this.prisma.eventParticipant.findUnique({
+        where: {
+          event_id_user_id: {
+            event_id: eventId,
+            user_id: userId,
+          },
         },
-      },
-      select: { id: true },
-    });
-    if (!canAccessEventMessages(false, Boolean(participant))) {
-      throw new ForbiddenException('Seuls le créateur et les inscrits peuvent accéder aux messages');
+        select: { id: true },
+      });
+      if (!canAccessEventMessages(false, Boolean(participant))) {
+        throw new ForbiddenException('Seuls le créateur et les inscrits peuvent accéder aux messages');
+      }
+    }
+    if (!event.is_active) {
+      throw new ConflictException('Événement annulé');
     }
   }
 

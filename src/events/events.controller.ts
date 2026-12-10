@@ -7,7 +7,9 @@ import {
   Body, 
   Query, 
   UseGuards, 
-  Request 
+  Request,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { EventsService } from './events.service';
@@ -100,7 +102,7 @@ export class EventsController {
   @ApiOperation({ summary: 'Participer à un événement' })
   @ApiResponse({ status: 200, description: 'Participation réussie' })
   @ApiResponse({ status: 403, description: 'L’organisateur ne peut pas rejoindre son événement' })
-  @ApiResponse({ status: 409, description: 'Déjà inscrit ou événement complet' })
+  @ApiResponse({ status: 409, description: 'Déjà inscrit, complet ou annulé' })
   async join(
     @Param('id') id: string,
     @Body('status') status: string = 'going',
@@ -118,9 +120,27 @@ export class EventsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Ne plus participer à un événement' })
   @ApiResponse({ status: 200, description: 'Sortie réussie' })
-  @ApiResponse({ status: 404, description: 'Non participant' })
+  @ApiResponse({ status: 403, description: 'Le créateur ne peut pas quitter son événement' })
+  @ApiResponse({ status: 404, description: 'Non participant ou événement absent' })
   async leave(@Param('id') id: string, @Request() req) {
     const result = await this.eventsService.leave(id, req.user.id);
+    return {
+      success: true,
+      message: result.message,
+    };
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Annuler un événement' })
+  @ApiResponse({ status: 200, description: 'Événement annulé' })
+  @ApiResponse({ status: 403, description: 'Réservé au créateur' })
+  @ApiResponse({ status: 404, description: 'Événement non trouvé' })
+  @ApiResponse({ status: 409, description: 'Déjà annulé' })
+  async cancel(@Param('id') id: string, @Request() req) {
+    const result = await this.eventsService.cancel(id, req.user.id);
     return {
       success: true,
       message: result.message,
@@ -134,6 +154,7 @@ export class EventsController {
   @ApiResponse({ status: 200, description: 'Messages du plus ancien au plus récent' })
   @ApiResponse({ status: 403, description: 'Réservé au créateur et aux inscrits' })
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })
+  @ApiResponse({ status: 409, description: 'Événement annulé' })
   async listMessages(@Param('id') id: string, @Request() req) {
     return this.eventMessagesService.list(id, req.user.id);
   }
@@ -146,6 +167,7 @@ export class EventsController {
   @ApiResponse({ status: 400, description: 'Texte vide ou trop long' })
   @ApiResponse({ status: 403, description: 'Réservé au créateur et aux inscrits' })
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })
+  @ApiResponse({ status: 409, description: 'Événement annulé' })
   async createMessage(
     @Param('id') id: string,
     @Body() dto: CreateEventMessageDto,

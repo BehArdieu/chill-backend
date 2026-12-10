@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
+import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, participantName, spotsLeft } from './event-capacity';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 
@@ -157,7 +158,7 @@ export class EventsService {
       },
     });
 
-    if (!event) {
+    if (!event || !event.is_active) {
       throw new NotFoundException('Événement non trouvé');
     }
 
@@ -247,9 +248,14 @@ export class EventsService {
       // paramètre en text. `uuid = text` lève 42883 et le join répond 500.
       // Comparer en text couvre aussi un id text créé par les migrations.
       const locked = await tx.$queryRaw<
-        Array<{ id: string; created_by: string | null; max_participants: number | null }>
+        Array<{
+          id: string;
+          created_by: string | null;
+          max_participants: number | null;
+          is_active: boolean;
+        }>
       >`
-        SELECT "id"::text AS id, "created_by"::text AS created_by, "max_participants"
+        SELECT "id"::text AS id, "created_by"::text AS created_by, "max_participants", "is_active"
         FROM "events"
         WHERE "id"::text = ${id}
         FOR UPDATE
@@ -260,6 +266,9 @@ export class EventsService {
       }
       if (isEventOrganizer(event.created_by, userId)) {
         throw new ForbiddenException('Vous ne pouvez pas rejoindre un événement que vous organisez');
+      }
+      if (!event.is_active) {
+        throw new ConflictException('Événement annulé');
       }
 
       const existingParticipant = await tx.eventParticipant.findUnique({
@@ -340,6 +349,17 @@ export class EventsService {
   }
 
   async leave(id: string, userId: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id },
+      select: { created_by: true },
+    });
+    if (!event) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+    if (isEventOrganizer(event.created_by, userId)) {
+      throw new ForbiddenException('Le créateur ne peut pas quitter son événement');
+    }
+
     const participant = await this.prisma.eventParticipant.findUnique({
       where: {
         event_id_user_id: {
@@ -365,7 +385,67 @@ export class EventsService {
     return { message: 'Vous ne participez plus à cet événement' };
   }
 
+  async cancel(id: string, userId: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id },
+      select: { title: true, created_by: true, is_active: true },
+    });
+    if (!event) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+    if (!isEventOrganizer(event.created_by, userId)) {
+      throw new ForbiddenException('Seul le créateur peut annuler cet événement');
+    }
+    if (!event.is_active) {
+      throw new ConflictException('Événement déjà annulé');
+    }
+
+    const updated = await this.prisma.event.updateMany({
+      where: { id, is_active: true },
+      data: { is_active: false },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException('Événement déjà annulé');
+    }
+
+    await this.notifyCancellation(id, event.created_by, event.title);
+    return { message: 'Événement annulé' };
+  }
+
+  private async notifyCancellation(eventId: string, creatorId: string, eventTitle: string) {
+    try {
+      const participants = await this.prisma.eventParticipant.findMany({
+        where: { event_id: eventId },
+        select: { user: { select: { id: true, expo_push_token: true } } },
+      });
+      const recipients = cancellationRecipients({
+        creatorId,
+        participants: participants.flatMap((participant) => (participant.user ? [participant.user] : [])),
+      });
+
+      await Promise.all(
+        recipients.map(async (recipient) => {
+          try {
+            await sendExpoPush(cancellationPush(recipient.token, eventTitle));
+          } catch {
+            console.error('Notification Expo non envoyée');
+          }
+        }),
+      );
+    } catch {
+      console.error('Notification Expo non envoyée');
+    }
+  }
+
   async getParticipants(id: string, status?: string, limit: number = 20, offset: number = 0) {
+    const event = await this.prisma.event.findUnique({
+      where: { id },
+      select: { is_active: true },
+    });
+    if (!event || !event.is_active) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+
     const where: any = { event_id: id };
     if (status) {
       where.status = status;
