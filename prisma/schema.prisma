@@ -100,8 +100,9 @@ model Event {
   id               String    @id @default(uuid())
   title            String
   description      String?
-  category         String
-  /// Slug de passion. Null pour les événements créés avant ce champ.
+  /// Libellé legacy. Optionnel : dérivé du label de la passion si le client ne l'envoie pas.
+  category         String?
+  /// Slug de passion. Null seulement quand aucune passion existante ne correspond (ex. Tech).
   passion          String?
   start_date       DateTime
   end_date         DateTime?

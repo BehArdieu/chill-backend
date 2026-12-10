@@ -6,6 +6,7 @@ import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
 import { NearbyQuery, toNearbyEvent } from './nearby-query';
+import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
@@ -30,16 +31,20 @@ export class EventsService {
     passions?: string[],
     nearby?: NearbyQuery,
   ) {
+    const listedPassions = passionsForList(passions, category);
+    if (listedPassions && listedPassions.length === 0) {
+      return [];
+    }
+
     if (nearby) {
       return this.findNearby(
-        category,
         community_id,
         start_date,
         end_date,
         limit,
         offset,
         search,
-        passions,
+        listedPassions,
         nearby,
       );
     }
@@ -49,8 +54,8 @@ export class EventsService {
       is_public: true,
     };
 
-    if (category) {
-      where.category = category;
+    if (listedPassions) {
+      where.passion = { in: listedPassions };
     }
 
     if (community_id) {
@@ -70,10 +75,6 @@ export class EventsService {
         { title: { contains: search, mode: 'insensitive' } },
         { description: { contains: search, mode: 'insensitive' } },
       ];
-    }
-
-    if (passions) {
-      where.passion = { in: passions };
     }
 
     const events = await this.prisma.event.findMany({
@@ -123,7 +124,6 @@ export class EventsService {
   }
 
   private async findNearby(
-    category: string | undefined,
     communityId: string | undefined,
     startDate: string | undefined,
     endDate: string | undefined,
@@ -133,10 +133,6 @@ export class EventsService {
     passions: string[] | undefined,
     nearby: NearbyQuery,
   ) {
-    if (passions && passions.length === 0) {
-      return [];
-    }
-
     const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${nearby.lng}, ${nearby.lat}), 4326)::geography`;
     const where: Prisma.Sql[] = [
       Prisma.sql`e."is_active" = true`,
@@ -145,9 +141,6 @@ export class EventsService {
       Prisma.sql`ST_DWithin(e."location"::geography, ${point}, ${nearby.radiusKm * 1000})`,
     ];
 
-    if (category) {
-      where.push(Prisma.sql`e."category" = ${category}`);
-    }
     if (communityId) {
       where.push(Prisma.sql`e."community_id"::text = ${communityId}`);
     }
@@ -384,7 +377,7 @@ export class EventsService {
       data: {
         title,
         description,
-        category,
+        category: eventCategoryForCreate(passion, category),
         passion,
         start_date: new Date(start_date),
         end_date: end_date ? new Date(end_date) : null,

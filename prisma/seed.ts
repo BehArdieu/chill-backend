@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { categoryToPassion } from '../src/common/passion-slugs';
 
 const prisma = new PrismaClient();
 
@@ -219,11 +220,13 @@ async function main() {
   for (const eventSeed of events) {
     const { key, community, startsInDays, durationHours, ...data } = eventSeed;
     const { start, end } = eventDates(startsInDays, durationHours);
+    const passion = categoryToPassion(data.category) ?? null;
 
     await prisma.event.upsert({
       where: { id: key },
       update: {
         ...data,
+        passion,
         start_date: start,
         end_date: end,
         is_public: true,
@@ -233,6 +236,7 @@ async function main() {
       create: {
         id: key,
         ...data,
+        passion,
         start_date: start,
         end_date: end,
         is_public: true,
