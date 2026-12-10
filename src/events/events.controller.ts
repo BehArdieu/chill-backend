@@ -19,6 +19,7 @@ import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { CreateEventMessageDto } from './dto/create-event-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { parsePassionQuery } from '../common/passion-slugs';
 import { parseNearbyQuery } from './nearby-query';
 
@@ -31,6 +32,7 @@ export class EventsController {
   ) {}
 
   @Get()
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Liste des événements' })
   @ApiQuery({
     name: 'category',
@@ -55,6 +57,7 @@ export class EventsController {
   @ApiResponse({ status: 200, description: 'Liste des événements' })
   @ApiResponse({ status: 400, description: 'lat, lng ou radius_km invalide' })
   async findAll(
+    @Request() req,
     @Query('category') category?: string,
     @Query('community_id') community_id?: string,
     @Query('start_date') start_date?: string,
@@ -77,6 +80,7 @@ export class EventsController {
       search,
       parsePassionQuery(passions),
       parseNearbyQuery({ lat, lng, radius_km }),
+      req.user?.id,
     );
 
     return {
@@ -86,11 +90,12 @@ export class EventsController {
   }
 
   @Get(':id')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Détails d\'un événement' })
   @ApiResponse({ status: 200, description: 'Détails de l\'événement' })
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })
-  async findOne(@Param('id') id: string) {
-    const event = await this.eventsService.findOne(id);
+  async findOne(@Param('id') id: string, @Request() req) {
+    const event = await this.eventsService.findOne(id, req.user?.id);
     return {
       success: true,
       data: event,
@@ -126,6 +131,36 @@ export class EventsController {
       success: true,
       message: 'Événement créé avec succès',
       data: event,
+    };
+  }
+
+  @Post(':id/favorite')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Ajouter l\'événement aux favoris' })
+  @ApiResponse({ status: 200, description: 'Favori enregistré, y compris s\'il existait déjà' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  @ApiResponse({ status: 404, description: 'Événement absent ou annulé' })
+  async favorite(@Param('id') id: string, @Request() req) {
+    const result = await this.eventsService.addFavorite(id, req.user.id);
+    return {
+      success: true,
+      data: result,
+    };
+  }
+
+  @Delete(':id/favorite')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Retirer l\'événement des favoris' })
+  @ApiResponse({ status: 200, description: 'Favori retiré, y compris s\'il était déjà absent' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  async unfavorite(@Param('id') id: string, @Request() req) {
+    const result = await this.eventsService.removeFavorite(id, req.user.id);
+    return {
+      success: true,
+      data: result,
     };
   }
 

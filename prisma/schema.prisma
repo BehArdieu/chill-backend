@@ -51,6 +51,8 @@ model User {
   // Event participations
   event_participations EventParticipant[]
 
+  event_favorites EventFavorite[]
+
   @@map("users")
 }
 
@@ -123,6 +125,7 @@ model Event {
   posts           Post[]
   messages        Message[]
   media           Media[]
+  favorites       EventFavorite[]
 
   @@map("events")
 }
@@ -141,6 +144,21 @@ model EventParticipant {
 
   @@unique([event_id, user_id])
   @@map("event_participants")
+}
+
+/// Favori d’un événement. Une ligne par personne et par événement.
+/// UUID, comme events.id et users.id en production : une colonne text casserait la FK.
+model EventFavorite {
+  user_id    String   @db.Uuid
+  event_id   String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, event_id])
+  @@index([event_id])
+  @@map("event_favorites")
 }
 
 /// Rappel Expo déjà réclamé : une ligne par personne et par événement.

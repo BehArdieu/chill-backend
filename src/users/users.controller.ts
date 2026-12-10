@@ -13,6 +13,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { EventsService } from '../events/events.service';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdatePassionsDto } from './dto/update-passions.dto';
@@ -22,7 +23,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 @ApiTags('users')
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly eventsService: EventsService,
+  ) {}
 
   @Patch('me')
   @UseGuards(JwtAuthGuard)
@@ -120,6 +124,20 @@ export class UsersController {
     return {
       success: true,
       data: communities,
+    };
+  }
+
+  @Get('me/favorites')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Événements favoris actifs de l\'utilisateur connecté' })
+  @ApiResponse({ status: 200, description: 'Même forme que GET /events, triés par ajout décroissant' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  async favorites(@Request() req) {
+    const events = await this.eventsService.listFavorites(req.user.id);
+    return {
+      success: true,
+      data: events,
     };
   }
 
