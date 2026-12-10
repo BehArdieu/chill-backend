@@ -7,5 +7,6 @@ import { EventsService } from './events.service';
 @Module({
   controllers: [EventsController],
   providers: [EventsService, EventReminderService, EventMessagesService],
+  exports: [EventsService],
 })
 export class EventsModule {}

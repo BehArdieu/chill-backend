@@ -5,6 +5,7 @@ import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
+import { eventsInFavoriteOrder, withIsFavorite } from './event-favorite';
 import { NearbyQuery, toNearbyEvent } from './nearby-query';
 import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
@@ -16,6 +17,43 @@ function withParticipantCount<T extends { _count: { participants: number } }>(ev
     participants_count: event._count.participants,
   };
 }
+
+const eventListSelect = {
+  id: true,
+  title: true,
+  description: true,
+  category: true,
+  passion: true,
+  start_date: true,
+  end_date: true,
+  address: true,
+  max_participants: true,
+  is_public: true,
+  is_active: true,
+  created_by: true,
+  community_id: true,
+  created_at: true,
+  updated_at: true,
+  community: {
+    select: {
+      id: true,
+      name: true,
+      avatar_url: true,
+    },
+  },
+  created_by_user: {
+    select: {
+      id: true,
+      username: true,
+      first_name: true,
+      last_name: true,
+      avatar_url: true,
+    },
+  },
+  _count: {
+    select: { participants: true },
+  },
+} as const;
 
 @Injectable()
 export class EventsService {
@@ -31,6 +69,7 @@ export class EventsService {
     search?: string,
     passions?: string[],
     nearby?: NearbyQuery,
+    userId?: string,
   ) {
     const listedPassions = passionsForList(passions, category);
     if (listedPassions && listedPassions.length === 0) {
@@ -47,6 +86,7 @@ export class EventsService {
         search,
         listedPassions,
         nearby,
+        userId,
       );
     }
 
@@ -80,48 +120,13 @@ export class EventsService {
 
     const events = await this.prisma.event.findMany({
       where,
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        category: true,
-        passion: true,
-        start_date: true,
-        end_date: true,
-        address: true,
-        max_participants: true,
-        is_public: true,
-        is_active: true,
-        created_by: true,
-        community_id: true,
-        created_at: true,
-        updated_at: true,
-        community: {
-          select: {
-            id: true,
-            name: true,
-            avatar_url: true,
-          },
-        },
-        created_by_user: {
-          select: {
-            id: true,
-            username: true,
-            first_name: true,
-            last_name: true,
-            avatar_url: true,
-          },
-        },
-        _count: {
-          select: { participants: true },
-        },
-      },
+      select: eventListSelect,
       take: limit,
       skip: offset,
       orderBy: { start_date: 'asc' },
     });
 
-    return events.map(withParticipantCount);
+    return this.withFavorites(userId, events.map(withParticipantCount));
   }
 
   private async findNearby(
@@ -133,6 +138,7 @@ export class EventsService {
     search: string | undefined,
     passions: string[] | undefined,
     nearby: NearbyQuery,
+    userId?: string,
   ) {
     const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${nearby.lng}, ${nearby.lat}), 4326)::geography`;
     const where: Prisma.Sql[] = [
@@ -202,10 +208,10 @@ export class EventsService {
       OFFSET ${skip}
     `;
 
-    return rows.map((row) => {
+    return this.withFavorites(userId, rows.map((row) => {
       const participantsCount = Number(row.participants_count);
       const event = {
-        id: row.id,
+        id: String(row.id),
         title: row.title,
         description: row.description,
         category: row.category,
@@ -240,10 +246,10 @@ export class EventsService {
         participants_count: participantsCount,
       };
       return toNearbyEvent(event, row.distance_km as number | string);
-    });
+    }));
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId?: string) {
     const event = await this.prisma.event.findUnique({
       where: { id },
       select: {
@@ -301,7 +307,7 @@ export class EventsService {
       throw new NotFoundException('Événement non trouvé');
     }
 
-    const presented = withParticipantCount(event);
+    const [presented] = await this.withFavorites(userId, [withParticipantCount(event)]);
     return {
       ...presented,
       participants: event.participants.map((participant) => ({
@@ -357,7 +363,7 @@ export class EventsService {
       });
     });
 
-    return this.findOne(id);
+    return this.findOne(id, userId);
   }
 
   async create(createEventDto: CreateEventDto, userId: string) {
@@ -672,5 +678,73 @@ export class EventsService {
     });
 
     return participants;
+  }
+
+  async listFavorites(userId: string) {
+    const favorites = await this.prisma.$queryRaw<Array<{ event_id: string }>>`
+      SELECT "event_id"::text AS event_id
+      FROM "event_favorites"
+      WHERE "user_id"::text = ${userId}
+      ORDER BY "created_at" DESC
+    `;
+    if (favorites.length === 0) {
+      return [];
+    }
+
+    const events = await this.prisma.event.findMany({
+      where: {
+        id: { in: favorites.map((favorite) => favorite.event_id) },
+        is_active: true,
+      },
+      select: eventListSelect,
+    });
+
+    return eventsInFavoriteOrder(
+      favorites.map((favorite) => favorite.event_id),
+      events.map(withParticipantCount),
+    );
+  }
+
+  async addFavorite(eventId: string, userId: string) {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; is_active: boolean }>>`
+      SELECT "id"::text AS id, "is_active"
+      FROM "events"
+      WHERE "id"::text = ${eventId}
+    `;
+    const event = rows[0];
+    if (!event || !event.is_active) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+
+    await this.prisma.$executeRaw`
+      INSERT INTO "event_favorites" ("user_id", "event_id")
+      VALUES (CAST(${userId} AS uuid), CAST(${event.id} AS uuid))
+      ON CONFLICT ("user_id", "event_id") DO NOTHING
+    `;
+
+    return { event_id: event.id, is_favorite: true };
+  }
+
+  async removeFavorite(eventId: string, userId: string) {
+    await this.prisma.$executeRaw`
+      DELETE FROM "event_favorites"
+      WHERE "user_id"::text = ${userId}
+        AND "event_id"::text = ${eventId}
+    `;
+    return { event_id: eventId, is_favorite: false };
+  }
+
+  private async withFavorites<T extends { id: string }>(userId: string | undefined, events: T[]) {
+    if (!userId || events.length === 0) {
+      return withIsFavorite(events, []);
+    }
+
+    const rows = await this.prisma.$queryRaw<Array<{ event_id: string }>>`
+      SELECT "event_id"::text AS event_id
+      FROM "event_favorites"
+      WHERE "user_id"::text = ${userId}
+        AND "event_id"::text IN (${Prisma.join(events.map((event) => event.id))})
+    `;
+    return withIsFavorite(events, rows.map((row) => row.event_id));
   }
 }
