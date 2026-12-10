@@ -1,4 +1,4 @@
-import { isEventOrganizer, joinConflict, participantName, spotsLeft } from './event-capacity';
+import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
 
 describe('capacité des événements', () => {
   it('reconnaît l’organisateur sans tenir compte de la casse', () => {
@@ -12,6 +12,13 @@ describe('capacité des événements', () => {
     expect(joinConflict(true, 1, 3)).toBe('already');
     expect(joinConflict(false, 3, 3)).toBe('full');
     expect(joinConflict(false, 4, null)).toBeNull();
+  });
+
+  it('accepte une nouvelle capacité au moins égale aux inscrits', () => {
+    expect(maxParticipantsFits(3, 3)).toBe(true);
+    expect(maxParticipantsFits(4, 3)).toBe(true);
+    expect(maxParticipantsFits(2, 3)).toBe(false);
+    expect(maxParticipantsFits(0, 0)).toBe(false);
   });
 
   it('calcule les places restantes', () => {
