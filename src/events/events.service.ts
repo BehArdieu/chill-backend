@@ -205,6 +205,9 @@ export class EventsService {
         }
       }
 
+      // Ne pas renvoyer la ligne entière : `location` est une géométrie
+      // PostGIS, mappée en String. La relire fait tomber Prisma en 500.
+      // Les autres requêtes (liste, détail, création) ne la sélectionnent pas.
       await tx.event.update({
         where: { id },
         data: {
@@ -212,6 +215,7 @@ export class EventsService {
           ...(dto.address !== undefined ? { address: dto.address } : {}),
           ...(dto.max_participants !== undefined ? { max_participants: dto.max_participants } : {}),
         },
+        select: { id: true },
       });
     });
 
