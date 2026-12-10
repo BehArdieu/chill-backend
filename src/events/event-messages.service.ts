@@ -1,7 +1,8 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { sendExpoPush } from '../notifications/expo-push';
 import { isEventOrganizer } from './event-capacity';
-import { canAccessEventMessages, toEventMessage } from './event-message';
+import { canAccessEventMessages, messagePush, messagePushRecipients, toEventMessage } from './event-message';
 
 const authorSelect = {
   id: true,
@@ -41,7 +42,47 @@ export class EventMessagesService {
       where: { id: userId },
       select: authorSelect,
     });
-    return toEventMessage({ ...message, author });
+    const created = toEventMessage({ ...message, author });
+    await this.notifyOthers(eventId, userId, created.author.name);
+    return created;
+  }
+
+  private async notifyOthers(eventId: string, authorId: string, authorName: string) {
+    try {
+      const event = await this.prisma.event.findUnique({
+        where: { id: eventId },
+        select: {
+          title: true,
+          created_by_user: { select: { id: true, expo_push_token: true } },
+          participants: {
+            select: { user: { select: { id: true, expo_push_token: true } } },
+          },
+        },
+      });
+      if (!event?.created_by_user) {
+        return;
+      }
+
+      const recipients = messagePushRecipients({
+        authorId,
+        creator: event.created_by_user,
+        participants: event.participants.flatMap((participant) =>
+          participant.user ? [participant.user] : [],
+        ),
+      });
+
+      await Promise.all(
+        recipients.map(async (recipient) => {
+          try {
+            await sendExpoPush(messagePush(recipient.token, authorName, event.title));
+          } catch {
+            console.error('Notification Expo non envoyée');
+          }
+        }),
+      );
+    } catch {
+      console.error('Notification Expo non envoyée');
+    }
   }
 
   private async assertCanAccess(eventId: string, userId: string) {

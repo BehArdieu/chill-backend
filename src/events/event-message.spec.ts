@@ -1,4 +1,4 @@
-import { canAccessEventMessages, toEventMessage } from './event-message';
+import { canAccessEventMessages, messagePush, messagePushRecipients, toEventMessage } from './event-message';
 
 describe('fil de messages d’un événement', () => {
   it('ouvre le fil au créateur et aux inscrits seulement', () => {
@@ -22,6 +22,33 @@ describe('fil de messages d’un événement', () => {
       body: 'Salut',
       created_at: createdAt,
       author: { id: 'lea', name: 'Léa Martin' },
+    });
+  });
+
+  it('prévient le créateur et les inscrits, pas l’auteur, une seule fois', () => {
+    const recipients = messagePushRecipients({
+      authorId: 'Author',
+      creator: { id: 'creator', expo_push_token: 'ExponentPushToken[creator]' },
+      participants: [
+        { id: 'author', expo_push_token: 'ExponentPushToken[author]' },
+        { id: 'creator', expo_push_token: 'ExponentPushToken[creator]' },
+        { id: 'lea', expo_push_token: '  ExponentPushToken[lea]  ' },
+        { id: 'sans', expo_push_token: null },
+      ],
+    });
+
+    expect(recipients).toEqual([
+      { id: 'creator', token: 'ExponentPushToken[creator]' },
+      { id: 'lea', token: 'ExponentPushToken[lea]' },
+    ]);
+  });
+
+  it('annonce le nom de l’auteur et le titre de l’événement', () => {
+    expect(messagePush('ExponentPushToken[abc]', 'Léa Martin', 'Pique-nique')).toEqual({
+      to: 'ExponentPushToken[abc]',
+      title: 'Nouveau message',
+      body: 'Léa Martin sur Pique-nique',
+      sound: 'default',
     });
   });
 });
