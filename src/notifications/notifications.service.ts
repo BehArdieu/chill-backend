@@ -21,7 +21,10 @@ export class NotificationsService {
       orderBy: { created_at: 'desc' },
     });
 
-    return notifications;
+    return notifications.map((notification) => ({
+      ...notification,
+      body: notification.content,
+    }));
   }
 
   async markAsRead(id: string, userId: string) {

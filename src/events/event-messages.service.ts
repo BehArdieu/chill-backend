@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { sendExpoPush } from '../notifications/expo-push';
+import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import { isEventOrganizer } from './event-capacity';
 import { canAccessEventMessages, messagePush, messagePushRecipients, toEventMessage } from './event-message';
 
@@ -73,8 +74,16 @@ export class EventMessagesService {
 
       await Promise.all(
         recipients.map(async (recipient) => {
+          const push = messagePush(recipient.token, authorName, event.title);
+          await saveInboxNotification(this.prisma, {
+            userId: recipient.id,
+            type: INBOX_TYPES.message,
+            title: push.title,
+            body: push.body,
+            eventId,
+          });
           try {
-            await sendExpoPush(messagePush(recipient.token, authorName, event.title));
+            await sendExpoPush(push);
           } catch {
             console.error('Notification Expo non envoyée');
           }

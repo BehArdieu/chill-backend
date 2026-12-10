@@ -8,6 +8,7 @@ import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, s
 import { NearbyQuery, toNearbyEvent } from './nearby-query';
 import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
+import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -526,6 +527,13 @@ export class EventsService {
         return;
       }
 
+      await saveInboxNotification(this.prisma, {
+        userId: event.created_by,
+        type: INBOX_TYPES.join,
+        title: message.title,
+        body: message.body,
+        eventId,
+      });
       await sendExpoPush(message);
     } catch {
       // Le join est déjà validé. L'absence de token ou une erreur Expo
@@ -611,8 +619,16 @@ export class EventsService {
 
       await Promise.all(
         recipients.map(async (recipient) => {
+          const push = cancellationPush(recipient.token, eventTitle);
+          await saveInboxNotification(this.prisma, {
+            userId: recipient.id,
+            type: INBOX_TYPES.cancelled,
+            title: push.title,
+            body: push.body,
+            eventId,
+          });
           try {
-            await sendExpoPush(cancellationPush(recipient.token, eventTitle));
+            await sendExpoPush(push);
           } catch {
             console.error('Notification Expo non envoyée');
           }
