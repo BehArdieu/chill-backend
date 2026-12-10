@@ -15,14 +15,15 @@ describe('parsePassionQuery', () => {
     expect(parsePassionQuery('')).toEqual([]);
   });
 
-  it('mappe les catégories connues et laisse Tech sans passion', () => {
+  it('mappe les catégories connues, dont Tech vers tech', () => {
     expect(categoryToPassion('Art')).toBe('art');
     expect(categoryToPassion('Sport')).toBe('sport');
     expect(categoryToPassion('Musique')).toBe('musique');
     expect(categoryToPassion('Cuisine')).toBe('cuisine');
     expect(categoryToPassion('Voyage')).toBe('voyage');
     expect(categoryToPassion('Bien-être')).toBe('fitness');
-    expect(categoryToPassion('Tech')).toBeUndefined();
+    expect(categoryToPassion('Tech')).toBe('tech');
+    expect(eventCategoryForCreate('tech')).toBe('Tech');
   });
 
   it('dérive le libellé si category est absente et garde celle envoyée', () => {
@@ -33,7 +34,7 @@ describe('parsePassionQuery', () => {
 
   it('filtre la liste par passion, en mappant category seulement en secours', () => {
     expect(passionsForList(undefined, 'Art')).toEqual(['art']);
-    expect(passionsForList(undefined, 'Tech')).toBeUndefined();
+    expect(passionsForList(undefined, 'Tech')).toEqual(['tech']);
     expect(passionsForList(['sport'], 'Art')).toEqual(['sport']);
   });
 });

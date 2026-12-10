@@ -36,7 +36,7 @@ export class EventsController {
     name: 'category',
     required: false,
     deprecated: true,
-    description: 'Déprécié. Mappé vers un slug de passion s\'il est connu (Art, Sport, Bien-être…), sinon ignoré. Tech n\'a pas de slug.',
+    description: 'Déprécié. Mappé vers un slug de passion s\'il est connu (Art, Sport, Tech, Bien-être…), sinon ignoré.',
   })
   @ApiQuery({ name: 'community_id', required: false, description: 'ID de la communauté' })
   @ApiQuery({ name: 'start_date', required: false, description: 'Date de début' })

@@ -5,9 +5,29 @@
 
 ALTER TABLE "events" ALTER COLUMN "category" DROP NOT NULL;
 
+-- Le check des slugs doit accepter tech avant le backfill.
+ALTER TABLE "events" DROP CONSTRAINT IF EXISTS "events_passion_slug_check";
+
+ALTER TABLE "events"
+  ADD CONSTRAINT "events_passion_slug_check"
+  CHECK (
+    "passion" IS NULL OR "passion" IN (
+      'sport',
+      'musique',
+      'jeux',
+      'cuisine',
+      'art',
+      'lecture',
+      'cinema',
+      'voyage',
+      'fitness',
+      'photo',
+      'tech'
+    )
+  );
+
 -- Backfill des passions vides. Aligné sur categoryToPassion.
--- Tech n'a pas de slug proche : ces lignes restent à passion NULL.
--- Bien-être est rattaché à fitness.
+-- Tech → tech. Bien-être est rattaché à fitness.
 UPDATE "events"
 SET "passion" = CASE lower(btrim("category"))
   WHEN 'art' THEN 'art'
@@ -23,6 +43,7 @@ SET "passion" = CASE lower(btrim("category"))
   WHEN 'cinéma' THEN 'cinema'
   WHEN 'fitness' THEN 'fitness'
   WHEN 'photo' THEN 'photo'
+  WHEN 'tech' THEN 'tech'
   WHEN 'bien-être' THEN 'fitness'
   WHEN 'bien-etre' THEN 'fitness'
   WHEN 'bien etre' THEN 'fitness'
@@ -45,6 +66,7 @@ WHERE "passion" IS NULL
     'cinéma',
     'fitness',
     'photo',
+    'tech',
     'bien-être',
     'bien-etre',
     'bien etre',

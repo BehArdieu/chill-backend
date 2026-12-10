@@ -102,7 +102,7 @@ model Event {
   description      String?
   /// Libellé legacy. Optionnel : dérivé du label de la passion si le client ne l'envoie pas.
   category         String?
-  /// Slug de passion. Null seulement quand aucune passion existante ne correspond (ex. Tech).
+  /// Slug de passion. Null seulement quand la catégorie ne correspond à aucun slug.
   passion          String?
   start_date       DateTime
   end_date         DateTime?

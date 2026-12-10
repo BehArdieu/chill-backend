@@ -9,6 +9,7 @@ export const PASSION_SLUGS = [
   'voyage',
   'fitness',
   'photo',
+  'tech',
 ] as const;
 
 export type PassionSlug = (typeof PASSION_SLUGS)[number];
@@ -26,12 +27,12 @@ export const PASSION_LABELS: Record<PassionSlug, string> = {
   voyage: 'Voyage',
   fitness: 'Fitness',
   photo: 'Photo',
+  tech: 'Tech',
 };
 
 /**
  * Libellé ou slug de category → passion.
- * Tech n'a pas d'équivalent parmi les slugs : il reste sans passion.
- * Bien-être est rattaché à fitness, le slug le plus proche.
+ * Tech correspond au slug tech. Bien-être est rattaché à fitness.
  * Garder cette table alignée avec la migration de backfill.
  */
 const CATEGORY_TO_PASSION: Record<string, PassionSlug> = {
@@ -47,6 +48,7 @@ const CATEGORY_TO_PASSION: Record<string, PassionSlug> = {
   cinema: 'cinema',
   fitness: 'fitness',
   photo: 'photo',
+  tech: 'tech',
   'bien-etre': 'fitness',
   'bien etre': 'fitness',
   bienetre: 'fitness',
