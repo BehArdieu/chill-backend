@@ -18,9 +18,14 @@ export class CreateEventDto {
   @IsString()
   description?: string;
 
-  @ApiProperty({ example: 'Art', description: 'Catégorie de l\'événement' })
+  @ApiProperty({
+    example: 'Art',
+    description: 'Libellé legacy, optionnel. Dérivé de la passion s\'il est absent. Les anciens clients peuvent encore l\'envoyer.',
+    required: false,
+  })
+  @IsOptional()
   @IsString()
-  category: string;
+  category?: string;
 
   @ApiProperty({
     example: 'art',

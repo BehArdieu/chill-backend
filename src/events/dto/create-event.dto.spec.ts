@@ -20,6 +20,16 @@ describe('CreateEventDto', () => {
     expect(errors).toHaveLength(0);
   });
 
+  it('accepte une création sans category et une création qui l\'envoie encore', async () => {
+    const without = { ...base } as Partial<typeof base>;
+    delete without.category;
+    const omitted = await validate(plainToInstance(CreateEventDto, without));
+    const legacy = await validate(dto({ category: 'Sport' }));
+
+    expect(omitted).toHaveLength(0);
+    expect(legacy).toHaveLength(0);
+  });
+
   it('rejette un slug invalide et un max_participants absent, nul ou négatif', async () => {
     const invalidSlug = await validate(dto({ passion: 'danse' }));
     const missingPassion = await validate(dto({ passion: undefined }));
