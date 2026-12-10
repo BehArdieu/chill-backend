@@ -19,6 +19,10 @@ export function joinConflict(
   return null;
 }
 
+export function maxParticipantsFits(requested: number, currentCount: number): boolean {
+  return Number.isInteger(requested) && requested >= 1 && requested >= currentCount;
+}
+
 export function spotsLeft(
   participantsCount: number,
   maxParticipants: number | null,

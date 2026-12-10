@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
+import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
-import { isEventOrganizer, joinConflict, participantName, spotsLeft } from './event-capacity';
+import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
@@ -171,6 +172,50 @@ export class EventsService {
       })),
       spots_left: spotsLeft(presented.participants_count, event.max_participants),
     };
+  }
+
+  async updateByCreator(id: string, userId: string, dto: UpdateEventDto) {
+    if (dto.start_date === undefined && dto.address === undefined && dto.max_participants === undefined) {
+      throw new BadRequestException('Au moins un champ parmi start_date, address et max_participants');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        Array<{ id: string; created_by: string | null; is_active: boolean }>
+      >`
+        SELECT "id"::text AS id, "created_by"::text AS created_by, "is_active"
+        FROM "events"
+        WHERE "id"::text = ${id}
+        FOR UPDATE
+      `;
+      const event = locked[0];
+      if (!event || !event.is_active) {
+        throw new NotFoundException('Événement non trouvé');
+      }
+      if (!isEventOrganizer(event.created_by, userId)) {
+        throw new ForbiddenException('Seul le créateur peut modifier cet événement');
+      }
+
+      if (dto.max_participants !== undefined) {
+        const participantsCount = await tx.eventParticipant.count({
+          where: { event_id: id },
+        });
+        if (!maxParticipantsFits(dto.max_participants, participantsCount)) {
+          throw new BadRequestException('max_participants est inférieur au nombre d\'inscrits');
+        }
+      }
+
+      await tx.event.update({
+        where: { id },
+        data: {
+          ...(dto.start_date !== undefined ? { start_date: new Date(dto.start_date) } : {}),
+          ...(dto.address !== undefined ? { address: dto.address } : {}),
+          ...(dto.max_participants !== undefined ? { max_participants: dto.max_participants } : {}),
+        },
+      });
+    });
+
+    return this.findOne(id);
   }
 
   async create(createEventDto: CreateEventDto, userId: string) {

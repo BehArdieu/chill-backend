@@ -2,6 +2,7 @@ import {
   Controller, 
   Get, 
   Post, 
+  Patch,
   Delete, 
   Param, 
   Body, 
@@ -15,6 +16,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@ne
 import { EventsService } from './events.service';
 import { EventMessagesService } from './event-messages.service';
 import { CreateEventDto } from './dto/create-event.dto';
+import { UpdateEventDto } from './dto/update-event.dto';
 import { CreateEventMessageDto } from './dto/create-event-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { parsePassionQuery } from '../common/passion-slugs';
@@ -75,6 +77,23 @@ export class EventsController {
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })
   async findOne(@Param('id') id: string) {
     const event = await this.eventsService.findOne(id);
+    return {
+      success: true,
+      data: event,
+    };
+  }
+
+  @Patch(':id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Modifier l\'heure, le lieu ou le nombre de places' })
+  @ApiResponse({ status: 200, description: 'Événement mis à jour, même forme que GET /events/:id' })
+  @ApiResponse({ status: 400, description: 'Champ invalide ou capacité sous le nombre d\'inscrits' })
+  @ApiResponse({ status: 403, description: 'Réservé au créateur' })
+  @ApiResponse({ status: 404, description: 'Événement absent ou annulé' })
+  async update(@Param('id') id: string, @Body() dto: UpdateEventDto, @Request() req) {
+    const event = await this.eventsService.updateByCreator(id, req.user.id, dto);
     return {
       success: true,
       data: event,
