@@ -20,6 +20,7 @@ import { UpdateEventDto } from './dto/update-event.dto';
 import { CreateEventMessageDto } from './dto/create-event-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { parsePassionQuery } from '../common/passion-slugs';
+import { parseNearbyQuery } from './nearby-query';
 
 @ApiTags('events')
 @Controller('events')
@@ -41,9 +42,13 @@ export class EventsController {
     required: false,
     description: 'Slugs séparés par des virgules. Les slugs inconnus sont ignorés.',
   })
+  @ApiQuery({ name: 'lat', required: false, description: 'Latitude. Requise avec lng.' })
+  @ApiQuery({ name: 'lng', required: false, description: 'Longitude. Requise avec lat.' })
+  @ApiQuery({ name: 'radius_km', required: false, description: 'Rayon en km. Défaut 10, maximum 50.' })
   @ApiQuery({ name: 'limit', required: false, description: 'Nombre de résultats' })
   @ApiQuery({ name: 'offset', required: false, description: 'Décalage' })
   @ApiResponse({ status: 200, description: 'Liste des événements' })
+  @ApiResponse({ status: 400, description: 'lat, lng ou radius_km invalide' })
   async findAll(
     @Query('category') category?: string,
     @Query('community_id') community_id?: string,
@@ -51,6 +56,9 @@ export class EventsController {
     @Query('end_date') end_date?: string,
     @Query('search') search?: string,
     @Query('passions') passions?: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+    @Query('radius_km') radius_km?: string,
     @Query('limit') limit: string = '20',
     @Query('offset') offset: string = '0',
   ) {
@@ -63,6 +71,7 @@ export class EventsController {
       parseInt(offset),
       search,
       parsePassionQuery(passions),
+      parseNearbyQuery({ lat, lng, radius_km }),
     );
 
     return {
