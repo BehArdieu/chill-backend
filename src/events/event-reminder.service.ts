@@ -2,6 +2,7 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { sendExpoPush } from '../notifications/expo-push';
+import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import {
   REMINDER_INTERVAL_MS,
   REMINDER_LEAD_MS,
@@ -80,8 +81,16 @@ export class EventReminderService implements OnModuleInit, OnModuleDestroy {
         if (!claimed) {
           continue;
         }
+        const push = reminderPush(recipient.token, event.title);
+        await saveInboxNotification(this.prisma, {
+          userId: recipient.id,
+          type: INBOX_TYPES.reminder,
+          title: push.title,
+          body: push.body,
+          eventId: event.id,
+        });
         try {
-          await sendExpoPush(reminderPush(recipient.token, event.title));
+          await sendExpoPush(push);
         } catch {
           console.error('Rappel Expo non envoyé');
         }
