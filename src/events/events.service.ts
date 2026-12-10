@@ -1,9 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
+import { NearbyQuery, toNearbyEvent } from './nearby-query';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
@@ -26,7 +28,22 @@ export class EventsService {
     offset: number = 0,
     search?: string,
     passions?: string[],
+    nearby?: NearbyQuery,
   ) {
+    if (nearby) {
+      return this.findNearby(
+        category,
+        community_id,
+        start_date,
+        end_date,
+        limit,
+        offset,
+        search,
+        passions,
+        nearby,
+      );
+    }
+
     const where: any = {
       is_active: true,
       is_public: true,
@@ -103,6 +120,133 @@ export class EventsService {
     });
 
     return events.map(withParticipantCount);
+  }
+
+  private async findNearby(
+    category: string | undefined,
+    communityId: string | undefined,
+    startDate: string | undefined,
+    endDate: string | undefined,
+    limit: number,
+    offset: number,
+    search: string | undefined,
+    passions: string[] | undefined,
+    nearby: NearbyQuery,
+  ) {
+    if (passions && passions.length === 0) {
+      return [];
+    }
+
+    const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${nearby.lng}, ${nearby.lat}), 4326)::geography`;
+    const where: Prisma.Sql[] = [
+      Prisma.sql`e."is_active" = true`,
+      Prisma.sql`e."is_public" = true`,
+      Prisma.sql`e."location" IS NOT NULL`,
+      Prisma.sql`ST_DWithin(e."location"::geography, ${point}, ${nearby.radiusKm * 1000})`,
+    ];
+
+    if (category) {
+      where.push(Prisma.sql`e."category" = ${category}`);
+    }
+    if (communityId) {
+      where.push(Prisma.sql`e."community_id"::text = ${communityId}`);
+    }
+    if (startDate) {
+      where.push(Prisma.sql`e."start_date" >= ${new Date(startDate)}`);
+    }
+    if (endDate) {
+      where.push(Prisma.sql`e."end_date" <= ${new Date(endDate)}`);
+    }
+    if (search) {
+      const pattern = `%${search.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+      where.push(Prisma.sql`(e."title" ILIKE ${pattern} ESCAPE '\\' OR e."description" ILIKE ${pattern} ESCAPE '\\')`);
+    }
+    if (passions) {
+      where.push(Prisma.sql`e."passion" IN (${Prisma.join(passions)})`);
+    }
+
+    const take = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 20;
+    const skip = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
+
+    const rows = await this.prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT
+        e."id"::text AS id,
+        e."title" AS title,
+        e."description" AS description,
+        e."category" AS category,
+        e."passion" AS passion,
+        e."start_date" AS start_date,
+        e."end_date" AS end_date,
+        e."address" AS address,
+        e."max_participants" AS max_participants,
+        e."is_public" AS is_public,
+        e."is_active" AS is_active,
+        e."created_by"::text AS created_by,
+        e."community_id"::text AS community_id,
+        e."created_at" AS created_at,
+        e."updated_at" AS updated_at,
+        c."id"::text AS community_rel_id,
+        c."name" AS community_name,
+        c."avatar_url" AS community_avatar_url,
+        u."id"::text AS creator_id,
+        u."username" AS creator_username,
+        u."first_name" AS creator_first_name,
+        u."last_name" AS creator_last_name,
+        u."avatar_url" AS creator_avatar_url,
+        (
+          SELECT COUNT(*)::int
+          FROM "event_participants" p
+          WHERE p."event_id"::text = e."id"::text
+        ) AS participants_count,
+        (ST_Distance(e."location"::geography, ${point}) / 1000.0)::float8 AS distance_km
+      FROM "events" e
+      LEFT JOIN "users" u ON u."id"::text = e."created_by"::text
+      LEFT JOIN "communities" c ON c."id"::text = e."community_id"::text
+      WHERE ${Prisma.join(where, ' AND ')}
+      ORDER BY distance_km ASC, e."start_date" ASC
+      LIMIT ${take}
+      OFFSET ${skip}
+    `;
+
+    return rows.map((row) => {
+      const participantsCount = Number(row.participants_count);
+      const event = {
+        id: row.id,
+        title: row.title,
+        description: row.description,
+        category: row.category,
+        passion: row.passion,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        address: row.address,
+        max_participants: row.max_participants,
+        is_public: row.is_public,
+        is_active: row.is_active,
+        created_by: row.created_by,
+        community_id: row.community_id,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        community: row.community_rel_id
+          ? {
+              id: row.community_rel_id,
+              name: row.community_name,
+              avatar_url: row.community_avatar_url,
+            }
+          : null,
+        created_by_user: row.creator_id
+          ? {
+              id: row.creator_id,
+              username: row.creator_username,
+              first_name: row.creator_first_name,
+              last_name: row.creator_last_name,
+              avatar_url: row.creator_avatar_url,
+            }
+          : null,
+        _count: { participants: participantsCount },
+        participants_count: participantsCount,
+      };
+      return toNearbyEvent(event, row.distance_km as number | string);
+    });
   }
 
   async findOne(id: string) {
