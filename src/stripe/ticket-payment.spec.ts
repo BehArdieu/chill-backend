@@ -184,6 +184,7 @@ describe('PaymentIntent d’un billet', () => {
     const service = new EventTicketsService(
       prisma as unknown as PrismaService,
       payments as unknown as StripePaymentApi,
+      config({}),
     );
     return { service, calls, tickets, user, getIntentInput: () => intentInput };
   }
