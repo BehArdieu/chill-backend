@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe = require('stripe');
-import { stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
+import { rejectPublishableSecret, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
 import { destinationRefundFlags, paymentIntentAlreadyCanceled } from './ticket-refund';
 import { PaymentIntentView } from './ticket-payment';
 
@@ -172,6 +172,7 @@ export class StripePaymentApi implements StripePayments {
     if (!key) {
       throw stripeNotConfigured();
     }
+    rejectPublishableSecret(key);
     if (!this.client) {
       this.client = this.createClient(key);
     }

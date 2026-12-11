@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe = require('stripe');
-import { stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
+import { rejectPublishableSecret, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
 import { ConnectSnapshot, snapshotFromStripeAccount } from './stripe-connect';
 
 export type StripeConnectClient = {
@@ -82,6 +82,7 @@ export class StripeConnectApi implements StripeConnectClient {
     if (!key) {
       throw stripeNotConfigured();
     }
+    rejectPublishableSecret(key);
     if (!this.client) {
       this.client = this.createClient(key);
     }
