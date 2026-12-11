@@ -111,6 +111,10 @@ model Event {
   location         String?   // PostGIS geometry as string
   address          String?
   max_participants Int?
+  /// Prix du billet en centimes. 0 = gratuit, aucun encaissement.
+  price_cents      Int       @default(0)
+  /// Devise ISO. EUR tant que le paiement n’accepte qu’une devise.
+  currency         String    @default("EUR")
   is_public        Boolean   @default(true)
   is_active        Boolean   @default(true)
   created_by       String

@@ -30,6 +30,28 @@ describe('CreateEventDto', () => {
     expect(legacy).toHaveLength(0);
   });
 
+  it('accepte un événement gratuit et un prix en centimes', async () => {
+    const free = await validate(dto({}));
+    const priced = dto({ price_cents: 1500, currency: 'eur' });
+
+    expect(free).toHaveLength(0);
+    expect(await validate(priced)).toHaveLength(0);
+    expect(priced.price_cents).toBe(1500);
+    expect(priced.currency).toBe('EUR');
+  });
+
+  it('rejette un prix négatif, trop haut, fractionnaire, ou une autre devise', async () => {
+    const negative = await validate(dto({ price_cents: -1 }));
+    const tooHigh = await validate(dto({ price_cents: 100_001 }));
+    const fraction = await validate(dto({ price_cents: 10.5 }));
+    const currency = await validate(dto({ currency: 'USD' }));
+
+    expect(negative.length).toBeGreaterThan(0);
+    expect(tooHigh.length).toBeGreaterThan(0);
+    expect(fraction.length).toBeGreaterThan(0);
+    expect(currency.length).toBeGreaterThan(0);
+  });
+
   it('rejette un slug invalide et un max_participants absent, nul ou négatif', async () => {
     const invalidSlug = await validate(dto({ passion: 'danse' }));
     const missingPassion = await validate(dto({ passion: undefined }));

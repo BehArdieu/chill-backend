@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsString, IsOptional, IsBoolean, IsDateString, IsIn, IsInt, Min, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsString, IsOptional, IsBoolean, IsDateString, IsIn, IsInt, Max, Min, MinLength } from 'class-validator';
 import { PASSION_SLUGS } from '../../common/passion-slugs';
+import { EVENT_CURRENCY, MAX_EVENT_PRICE_CENTS } from '../event-price';
 
 export class CreateEventDto {
   @ApiProperty({ example: 'Exposition Art Contemporain', description: 'Titre de l\'événement' })
@@ -69,6 +70,31 @@ export class CreateEventDto {
   @IsInt()
   @Min(1)
   max_participants: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'Prix du billet en centimes. 0 = gratuit. Maximum 100000 (1 000 euros).',
+    required: false,
+    default: 0,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'price_cents doit être un entier' })
+  @Min(0, { message: 'price_cents doit être au moins 0' })
+  @Max(MAX_EVENT_PRICE_CENTS, { message: 'price_cents ne peut pas dépasser 100000' })
+  price_cents?: number;
+
+  @ApiProperty({
+    example: 'EUR',
+    description: 'Devise ISO. EUR si le champ est absent.',
+    required: false,
+    default: 'EUR',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsString({ message: 'currency doit être une chaîne' })
+  @IsIn([EVENT_CURRENCY], { message: 'currency doit être EUR' })
+  currency?: string;
 
   @ApiProperty({ 
     example: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 
