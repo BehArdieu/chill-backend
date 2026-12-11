@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { EventsService } from '../events/events.service';
+import { StripeConnectService } from '../stripe/stripe-connect.service';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdatePassionsDto } from './dto/update-passions.dto';
@@ -26,6 +27,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly eventsService: EventsService,
+    private readonly stripeConnect: StripeConnectService,
   ) {}
 
   @Patch('me')
@@ -125,6 +127,30 @@ export class UsersController {
       success: true,
       data: communities,
     };
+  }
+
+  @Get('me/stripe-connect')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'État du compte Stripe Connect du créateur' })
+  @ApiResponse({ status: 200, description: '{ has_account, charges_enabled, payouts_enabled, details_submitted }' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  async stripeConnectStatus(@Request() req) {
+    const data = await this.stripeConnect.status(req.user.id);
+    return { success: true, data };
+  }
+
+  @Post('me/stripe-connect/onboarding')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Créer le compte Express si besoin et renvoyer le lien d\'onboarding' })
+  @ApiResponse({ status: 200, description: '{ url }' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  @ApiResponse({ status: 503, description: 'Stripe non configuré, ou URL de retour absente' })
+  async stripeConnectOnboarding(@Request() req) {
+    const data = await this.stripeConnect.onboardingLink(req.user.id);
+    return { success: true, data };
   }
 
   @Get('me/favorites')

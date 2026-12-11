@@ -53,6 +53,8 @@ model User {
 
   event_favorites EventFavorite[]
 
+  stripe_connect_account StripeConnectAccount?
+
   @@map("users")
 }
 
@@ -148,6 +150,22 @@ model EventParticipant {
 
   @@unique([event_id, user_id])
   @@map("event_participants")
+}
+
+/// Compte Stripe Connect Express du créateur.
+/// Stripe héberge le KYC : aucune pièce d'identité et aucun IBAN ici.
+model StripeConnectAccount {
+  user_id           String   @id @db.Uuid
+  stripe_account_id String   @unique
+  charges_enabled   Boolean  @default(false)
+  payouts_enabled   Boolean  @default(false)
+  details_submitted Boolean  @default(false)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("stripe_connect_accounts")
 }
 
 /// Favori d’un événement. Une ligne par personne et par événement.
