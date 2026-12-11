@@ -14,6 +14,7 @@ import { NearbyQuery, toNearbyEvent } from './nearby-query';
 import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
+import { TicketRefundService } from './ticket-refund.service';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -66,6 +67,7 @@ export class EventsService {
   constructor(
     private prisma: PrismaService,
     private stripeConnect: StripeConnectService,
+    private ticketRefunds: TicketRefundService,
   ) {}
 
   async findAll(
@@ -644,7 +646,7 @@ export class EventsService {
   async cancel(id: string, userId: string) {
     const event = await this.prisma.event.findUnique({
       where: { id },
-      select: { title: true, created_by: true, is_active: true },
+      select: { title: true, created_by: true, is_active: true, price_cents: true },
     });
     if (!event) {
       throw new NotFoundException('Événement non trouvé');
@@ -664,11 +666,14 @@ export class EventsService {
       throw new ConflictException('Événement déjà annulé');
     }
 
-    await this.notifyCancellation(id, event.created_by, event.title);
+    await this.notifyCancellation(id, event.created_by, event.title, event.price_cents > 0);
+    // Stripe peut échouer ou tarder : la réponse HTTP ne l’attend pas.
+    // La reprise refait le passage au démarrage, chaque minute, et à la lecture du billet.
+    void this.ticketRefunds.recover();
     return { message: 'Événement annulé' };
   }
 
-  private async notifyCancellation(eventId: string, creatorId: string, eventTitle: string) {
+  private async notifyCancellation(eventId: string, creatorId: string, eventTitle: string, refund: boolean) {
     try {
       const participants = await this.prisma.eventParticipant.findMany({
         where: { event_id: eventId },
@@ -681,7 +686,7 @@ export class EventsService {
 
       await Promise.all(
         recipients.map(async (recipient) => {
-          const push = cancellationPush(recipient.token, eventTitle);
+          const push = cancellationPush(recipient.token, eventTitle, refund);
           await saveInboxNotification(this.prisma, {
             userId: recipient.id,
             type: INBOX_TYPES.cancelled,

@@ -19,6 +19,7 @@ import {
   ticketNotPaid,
 } from './ticket-qr';
 import { StripePaymentApi } from '../stripe/stripe-payment.api';
+import { TicketRefundService } from './ticket-refund.service';
 import { stripeNotConfigured } from '../stripe/stripe-connect.errors';
 import {
   alreadyPaid,
@@ -64,6 +65,7 @@ export class EventTicketsService {
     private prisma: PrismaService,
     private payments: StripePaymentApi,
     private config: ConfigService,
+    private ticketRefunds: TicketRefundService,
   ) {}
 
   async getMine(eventId: string, userId: string) {
@@ -75,10 +77,15 @@ export class EventTicketsService {
         currency: string;
         start_date: Date | string;
         end_date: Date | string | null;
+        is_active: boolean;
+        stripe_refund_id: string | null;
+        stripe_payment_intent_id: string | null;
+        intent_voided_at: Date | string | null;
       }>
     >`
       SELECT t."id"::text AS id, t."status", t."amount_cents", t."currency",
-             e."start_date", e."end_date"
+             t."stripe_refund_id", t."stripe_payment_intent_id", t."intent_voided_at",
+             e."start_date", e."end_date", e."is_active"
       FROM "event_tickets" t
       JOIN "events" e ON e."id" = t."event_id"
       WHERE t."event_id"::text = ${eventId}
@@ -87,6 +94,13 @@ export class EventTicketsService {
     const ticket = rows[0];
     if (!ticket) {
       throw new NotFoundException('Billet non trouvé');
+    }
+    const refundDue = ticket.status === 'paid' && !ticket.stripe_refund_id;
+    const voidDue = ticket.status === 'pending'
+      && Boolean(ticket.stripe_payment_intent_id)
+      && !ticket.intent_voided_at;
+    if (ticket.is_active === false && (refundDue || voidDue)) {
+      void this.ticketRefunds.recover();
     }
     const data = {
       ticket_id: ticket.id,

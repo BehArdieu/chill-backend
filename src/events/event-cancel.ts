@@ -23,11 +23,15 @@ export function cancellationRecipients(input: {
   return recipients;
 }
 
-export function cancellationPush(token: string, eventTitle: string): ExpoPushMessage {
+export function cancellationPush(
+  token: string,
+  eventTitle: string,
+  refund = false,
+): ExpoPushMessage {
   return {
     to: token,
     title: 'Événement annulé',
-    body: eventTitle,
+    body: refund ? `${eventTitle}. Ton billet sera remboursé.` : eventTitle,
     sound: 'default',
   };
 }

@@ -23,4 +23,9 @@ describe('annulation d’un événement', () => {
       sound: 'default',
     });
   });
+
+  it('annonce le remboursement quand l’événement est payant', () => {
+    expect(cancellationPush('ExponentPushToken[abc]', 'Pique-nique', true).body)
+      .toBe('Pique-nique. Ton billet sera remboursé.');
+  });
 });
