@@ -15,6 +15,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { EventsService } from './events.service';
 import { EventMessagesService } from './event-messages.service';
+import { EventTicketsService } from './event-tickets.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { CreateEventMessageDto } from './dto/create-event-message.dto';
@@ -29,6 +30,7 @@ export class EventsController {
   constructor(
     private readonly eventsService: EventsService,
     private readonly eventMessagesService: EventMessagesService,
+    private readonly eventTicketsService: EventTicketsService,
   ) {}
 
   @Get()
@@ -169,6 +171,7 @@ export class EventsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Participer à un événement' })
   @ApiResponse({ status: 200, description: 'Participation réussie' })
+  @ApiResponse({ status: 402, description: 'Événement payant : code payment_required, aucune participation' })
   @ApiResponse({ status: 403, description: 'L’organisateur ne peut pas rejoindre son événement' })
   @ApiResponse({ status: 409, description: 'Déjà inscrit, complet ou annulé' })
   async join(
@@ -181,6 +184,33 @@ export class EventsController {
       success: true,
       message: result.message,
     };
+  }
+
+  @Post(':id/payment-intent')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Créer ou réutiliser le PaymentIntent d’un billet pending' })
+  @ApiResponse({ status: 200, description: 'client_secret, ephemeral_key, customer_id, publishable_key' })
+  @ApiResponse({ status: 400, description: 'Gratuit, montant sous 50 centimes, ou créateur sans charges_enabled' })
+  @ApiResponse({ status: 403, description: 'Le créateur ne peut pas acheter son billet' })
+  @ApiResponse({ status: 404, description: 'Événement non trouvé' })
+  @ApiResponse({ status: 409, description: 'Annulé, complet, ou billet déjà payé' })
+  @ApiResponse({ status: 503, description: 'Stripe non configuré' })
+  async paymentIntent(@Param('id') id: string, @Request() req) {
+    const data = await this.eventTicketsService.createPaymentIntent(id, req.user.id);
+    return { success: true, data };
+  }
+
+  @Get(':id/ticket')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Billet de l’utilisateur connecté pour cet événement' })
+  @ApiResponse({ status: 200, description: '{ ticket_id, status, amount_cents, currency }' })
+  @ApiResponse({ status: 404, description: 'Aucun billet' })
+  async ticket(@Param('id') id: string, @Request() req) {
+    const data = await this.eventTicketsService.getMine(id, req.user.id);
+    return { success: true, data };
   }
 
   @Delete(':id/leave')

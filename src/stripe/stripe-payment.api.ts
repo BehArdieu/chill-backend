@@ -1,0 +1,146 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import Stripe from 'stripe';
+import { stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
+import { PaymentIntentView } from './ticket-payment';
+
+export type StripePayments = {
+  isConfigured(): boolean;
+  publishableKey(): string | null;
+  applicationFeeBpsRaw(): string | undefined;
+  createCustomer(input: { userId: string; email: string | null }): Promise<string>;
+  createPaymentIntent(input: {
+    amountCents: number;
+    currency: string;
+    customerId: string;
+    destinationAccountId: string;
+    applicationFeeCents: number;
+    ticketId: string;
+    eventId: string;
+    userId: string;
+    idempotencyKey: string;
+  }): Promise<{ id: string; client_secret: string }>;
+  retrievePaymentIntent(id: string): Promise<PaymentIntentView>;
+  createEphemeralKey(customerId: string): Promise<string>;
+};
+
+@Injectable()
+export class StripePaymentApi implements StripePayments {
+  private client: Stripe | null = null;
+
+  constructor(private config: ConfigService) {}
+
+  isConfigured(): boolean {
+    return Boolean(this.secret()) && Boolean(this.publishableKey());
+  }
+
+  publishableKey(): string | null {
+    const value = this.config.get<string>('STRIPE_PUBLISHABLE_KEY')?.trim();
+    return value || null;
+  }
+
+  applicationFeeBpsRaw(): string | undefined {
+    return this.config.get<string>('STRIPE_APPLICATION_FEE_BPS');
+  }
+
+  async createCustomer(input: { userId: string; email: string | null }): Promise<string> {
+    try {
+      const customer = await this.sdk().customers.create({
+        email: input.email ?? undefined,
+        metadata: { chill_user_id: input.userId },
+      });
+      return customer.id;
+    } catch (error) {
+      throw stripeUnavailable(error);
+    }
+  }
+
+  async createPaymentIntent(input: {
+    amountCents: number;
+    currency: string;
+    customerId: string;
+    destinationAccountId: string;
+    applicationFeeCents: number;
+    ticketId: string;
+    eventId: string;
+    userId: string;
+    idempotencyKey: string;
+  }): Promise<{ id: string; client_secret: string }> {
+    try {
+      const intent = await this.sdk().paymentIntents.create(
+        {
+          amount: input.amountCents,
+          currency: input.currency.toLowerCase(),
+          customer: input.customerId,
+          automatic_payment_methods: { enabled: true },
+          ...(input.applicationFeeCents > 0
+            ? { application_fee_amount: input.applicationFeeCents }
+            : {}),
+          transfer_data: { destination: input.destinationAccountId },
+          metadata: {
+            chill_ticket_id: input.ticketId,
+            chill_event_id: input.eventId,
+            chill_user_id: input.userId,
+          },
+        },
+        { idempotencyKey: input.idempotencyKey },
+      );
+      if (!intent.client_secret) {
+        throw stripeUnavailable(new Error('missing_client_secret'));
+      }
+      return { id: intent.id, client_secret: intent.client_secret };
+    } catch (error) {
+      throw stripeUnavailable(error);
+    }
+  }
+
+  async retrievePaymentIntent(id: string): Promise<PaymentIntentView> {
+    try {
+      const intent = await this.sdk().paymentIntents.retrieve(id);
+      return {
+        id: intent.id,
+        status: intent.status,
+        amount: intent.amount,
+        currency: intent.currency,
+        client_secret: intent.client_secret ?? null,
+      };
+    } catch (error) {
+      throw stripeUnavailable(error);
+    }
+  }
+
+  async createEphemeralKey(customerId: string): Promise<string> {
+    try {
+      const key = await this.sdk().ephemeralKeys.create(
+        { customer: customerId },
+        { apiVersion: Stripe.API_VERSION },
+      );
+      if (!key.secret) {
+        throw stripeUnavailable(new Error('missing_ephemeral_secret'));
+      }
+      return key.secret;
+    } catch (error) {
+      throw stripeUnavailable(error);
+    }
+  }
+
+  private secret(): string | undefined {
+    const value = this.config.get<string>('STRIPE_SECRET_KEY')?.trim();
+    return value || undefined;
+  }
+
+  private sdk(): Stripe {
+    const key = this.secret();
+    if (!key || !this.publishableKey()) {
+      throw stripeNotConfigured();
+    }
+    if (!this.client) {
+      this.client = this.createClient(key);
+    }
+    return this.client;
+  }
+
+  protected createClient(secretKey: string): Stripe {
+    return new Stripe(secretKey);
+  }
+}
