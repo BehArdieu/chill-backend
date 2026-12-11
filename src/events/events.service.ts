@@ -6,7 +6,9 @@ import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
 import { eventsInFavoriteOrder, withIsFavorite } from './event-favorite';
-import { EVENT_CURRENCY, isPriceChange } from './event-price';
+import { EVENT_CURRENCY, isPriceChange, paidEventNeedsOnboarding } from './event-price';
+import { stripeOnboardingRequired } from '../stripe/stripe-connect.errors';
+import { StripeConnectService } from '../stripe/stripe-connect.service';
 import { NearbyQuery, toNearbyEvent } from './nearby-query';
 import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
@@ -60,7 +62,10 @@ const eventListSelect = {
 
 @Injectable()
 export class EventsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private stripeConnect: StripeConnectService,
+  ) {}
 
   async findAll(
     category?: string,
@@ -375,6 +380,13 @@ export class EventsService {
         }
       }
 
+      if (priceTouched) {
+        const nextPrice = dto.price_cents !== undefined ? dto.price_cents : event.price_cents;
+        if (paidEventNeedsOnboarding(nextPrice, await this.stripeConnect.chargesEnabled(userId))) {
+          throw stripeOnboardingRequired();
+        }
+      }
+
       // Ne pas renvoyer la ligne entière : `location` est une géométrie
       // PostGIS, mappée en String. La relire fait tomber Prisma en 500.
       // Les autres requêtes (liste, détail, création) ne la sélectionnent pas.
@@ -409,6 +421,10 @@ export class EventsService {
       community_id,
       is_public = true,
     } = createEventDto;
+
+    if (paidEventNeedsOnboarding(price_cents, await this.stripeConnect.chargesEnabled(userId))) {
+      throw stripeOnboardingRequired();
+    }
 
     const event = await this.prisma.event.create({
       data: {

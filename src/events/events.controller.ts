@@ -108,7 +108,7 @@ export class EventsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Modifier l\'heure, le lieu, le nombre de places ou le prix' })
   @ApiResponse({ status: 200, description: 'Événement mis à jour, même forme que GET /events/:id' })
-  @ApiResponse({ status: 400, description: 'Champ invalide, capacité sous le nombre d\'inscrits, ou prix modifié alors que des participants sont inscrits' })
+  @ApiResponse({ status: 400, description: 'Champ invalide, capacité sous le nombre d\'inscrits, prix modifié avec des participants, ou code stripe_onboarding_required si le prix est payant sans charges_enabled' })
   @ApiResponse({ status: 403, description: 'Réservé au créateur' })
   @ApiResponse({ status: 404, description: 'Événement absent ou annulé' })
   async update(@Param('id') id: string, @Body() dto: UpdateEventDto, @Request() req) {
@@ -124,7 +124,7 @@ export class EventsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Créer un événement' })
   @ApiResponse({ status: 201, description: 'Événement créé' })
-  @ApiResponse({ status: 400, description: 'Passion invalide, max_participants absent, ou prix hors bornes' })
+  @ApiResponse({ status: 400, description: 'Passion invalide, max_participants absent, prix hors bornes, ou code stripe_onboarding_required si le prix est payant sans charges_enabled' })
   async create(@Body() createEventDto: CreateEventDto, @Request() req) {
     const event = await this.eventsService.create(createEventDto, req.user.id);
     return {
