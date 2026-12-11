@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsInt, IsString, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsDateString, IsIn, IsInt, IsString, Max, Min, MinLength, ValidateIf } from 'class-validator';
+import { EVENT_CURRENCY, MAX_EVENT_PRICE_CENTS } from '../event-price';
 
 export class UpdateEventDto {
   @ApiPropertyOptional({
@@ -30,4 +31,25 @@ export class UpdateEventDto {
   @IsInt({ message: 'max_participants doit être un entier' })
   @Min(1, { message: 'max_participants doit être au moins 1' })
   max_participants?: number;
+
+  @ApiPropertyOptional({
+    example: 1500,
+    description: 'Nouveau prix en centimes. 0 = gratuit. Refusé s’il y a déjà des participants.',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @Type(() => Number)
+  @IsInt({ message: 'price_cents doit être un entier' })
+  @Min(0, { message: 'price_cents doit être au moins 0' })
+  @Max(MAX_EVENT_PRICE_CENTS, { message: 'price_cents ne peut pas dépasser 100000' })
+  price_cents?: number;
+
+  @ApiPropertyOptional({
+    example: 'EUR',
+    description: 'Devise. EUR uniquement. Refusée s’il y a déjà des participants et que la valeur change.',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsString({ message: 'currency doit être une chaîne' })
+  @IsIn([EVENT_CURRENCY], { message: 'currency doit être EUR' })
+  currency?: string;
 }

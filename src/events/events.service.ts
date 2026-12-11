@@ -6,6 +6,7 @@ import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
 import { eventsInFavoriteOrder, withIsFavorite } from './event-favorite';
+import { EVENT_CURRENCY, isPriceChange } from './event-price';
 import { NearbyQuery, toNearbyEvent } from './nearby-query';
 import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs';
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
@@ -28,6 +29,8 @@ const eventListSelect = {
   end_date: true,
   address: true,
   max_participants: true,
+  price_cents: true,
+  currency: true,
   is_public: true,
   is_active: true,
   created_by: true,
@@ -179,6 +182,8 @@ export class EventsService {
         e."end_date" AS end_date,
         e."address" AS address,
         e."max_participants" AS max_participants,
+        e."price_cents" AS price_cents,
+        e."currency" AS currency,
         e."is_public" AS is_public,
         e."is_active" AS is_active,
         e."created_by"::text AS created_by,
@@ -220,6 +225,8 @@ export class EventsService {
         end_date: row.end_date,
         address: row.address,
         max_participants: row.max_participants,
+        price_cents: row.price_cents,
+        currency: row.currency,
         is_public: row.is_public,
         is_active: row.is_active,
         created_by: row.created_by,
@@ -262,6 +269,8 @@ export class EventsService {
         end_date: true,
         address: true,
         max_participants: true,
+        price_cents: true,
+        currency: true,
         is_public: true,
         is_active: true,
         created_by: true,
@@ -319,15 +328,28 @@ export class EventsService {
   }
 
   async updateByCreator(id: string, userId: string, dto: UpdateEventDto) {
-    if (dto.start_date === undefined && dto.address === undefined && dto.max_participants === undefined) {
-      throw new BadRequestException('Au moins un champ parmi start_date, address et max_participants');
+    if (
+      dto.start_date === undefined
+      && dto.address === undefined
+      && dto.max_participants === undefined
+      && dto.price_cents === undefined
+      && dto.currency === undefined
+    ) {
+      throw new BadRequestException('Au moins un champ parmi start_date, address, max_participants, price_cents et currency');
     }
 
     await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<
-        Array<{ id: string; created_by: string | null; is_active: boolean }>
+        Array<{
+          id: string;
+          created_by: string | null;
+          is_active: boolean;
+          price_cents: number;
+          currency: string;
+        }>
       >`
-        SELECT "id"::text AS id, "created_by"::text AS created_by, "is_active"
+        SELECT "id"::text AS id, "created_by"::text AS created_by, "is_active",
+               "price_cents", "currency"
         FROM "events"
         WHERE "id"::text = ${id}
         FOR UPDATE
@@ -340,12 +362,16 @@ export class EventsService {
         throw new ForbiddenException('Seul le créateur peut modifier cet événement');
       }
 
-      if (dto.max_participants !== undefined) {
+      const priceTouched = dto.price_cents !== undefined || dto.currency !== undefined;
+      if (dto.max_participants !== undefined || priceTouched) {
         const participantsCount = await tx.eventParticipant.count({
           where: { event_id: id },
         });
-        if (!maxParticipantsFits(dto.max_participants, participantsCount)) {
+        if (dto.max_participants !== undefined && !maxParticipantsFits(dto.max_participants, participantsCount)) {
           throw new BadRequestException('max_participants est inférieur au nombre d\'inscrits');
+        }
+        if (priceTouched && participantsCount > 0 && isPriceChange(event, dto)) {
+          throw new BadRequestException('Le prix ne peut plus changer : des participants sont déjà inscrits');
         }
       }
 
@@ -358,6 +384,8 @@ export class EventsService {
           ...(dto.start_date !== undefined ? { start_date: new Date(dto.start_date) } : {}),
           ...(dto.address !== undefined ? { address: dto.address } : {}),
           ...(dto.max_participants !== undefined ? { max_participants: dto.max_participants } : {}),
+          ...(dto.price_cents !== undefined ? { price_cents: dto.price_cents } : {}),
+          ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
         },
         select: { id: true },
       });
@@ -376,6 +404,8 @@ export class EventsService {
       end_date,
       address,
       max_participants,
+      price_cents = 0,
+      currency = EVENT_CURRENCY,
       community_id,
       is_public = true,
     } = createEventDto;
@@ -390,6 +420,8 @@ export class EventsService {
         end_date: end_date ? new Date(end_date) : null,
         address,
         max_participants,
+        price_cents,
+        currency,
         is_public,
         created_by: userId,
         community_id,
@@ -404,6 +436,8 @@ export class EventsService {
         end_date: true,
         address: true,
         max_participants: true,
+        price_cents: true,
+        currency: true,
         is_public: true,
         is_active: true,
         created_by: true,
