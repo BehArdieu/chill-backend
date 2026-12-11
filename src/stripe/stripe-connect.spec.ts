@@ -234,6 +234,18 @@ describe('client Stripe', () => {
     expect(api.builds).toBe(0);
   });
 
+  it('refuse une clé publique sans appeler Stripe', async () => {
+    const api = new ProbeApi(config({ STRIPE_SECRET_KEY: 'pk_test_unit' }));
+    await expect(api.createExpressAccount({ userId: 'user', email: null })).rejects.toMatchObject({
+      response: {
+        success: false,
+        code: 'stripe_invalid_key',
+        message: 'Une clé publique Stripe (pk_…) a été utilisée à la place de la clé secrète.',
+      },
+    });
+    expect(api.builds).toBe(0);
+  });
+
   it('construit le SDK seulement au premier appel', async () => {
     const api = new ProbeApi(config({ STRIPE_SECRET_KEY: 'sk_test_unit' }));
     expect(api.builds).toBe(0);

@@ -1,4 +1,9 @@
 import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  STRIPE_INVALID_KEY,
+  classifyStripeFailure,
+  isPublishableStripeKey,
+} from './stripe-failure';
 
 export const STRIPE_ONBOARDING_REQUIRED = 'stripe_onboarding_required';
 
@@ -24,16 +29,27 @@ export function stripeReturnUrlMissing(): ServiceUnavailableException {
   });
 }
 
+export function rejectPublishableSecret(key: string): void {
+  if (!isPublishableStripeKey(key)) {
+    return;
+  }
+  console.error('Appel Stripe échoué (local/publishable_key, code=publishable_key)');
+  throw new ServiceUnavailableException({
+    success: false,
+    code: STRIPE_INVALID_KEY,
+    message: 'Une clé publique Stripe (pk_…) a été utilisée à la place de la clé secrète.',
+  });
+}
+
 export function stripeUnavailable(error: unknown): ServiceUnavailableException {
   if (error instanceof HttpException) {
     throw error;
   }
-  const code = error && typeof error === 'object' && 'code' in error
-    ? String((error as { code?: unknown }).code)
-    : 'unknown';
-  console.error(`Appel Stripe Connect échoué (${code})`);
+  const failure = classifyStripeFailure(error);
+  console.error(`Appel Stripe échoué (${failure.logType}, code=${failure.logCode})`);
   return new ServiceUnavailableException({
     success: false,
-    message: 'Stripe indisponible',
+    code: failure.code,
+    message: failure.message,
   });
 }
