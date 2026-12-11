@@ -30,6 +30,8 @@ model User {
   passions    String[] @default([])
   /// Token Expo Push de l'appareil courant. Null : aucune notification envoyée.
   expo_push_token String?
+  /// Customer Stripe du participant. Créé une fois, sans donnée de carte.
+  stripe_customer_id String? @unique
   is_verified Boolean @default(false)
   is_active   Boolean  @default(true)
   created_at  DateTime @default(now())
@@ -54,6 +56,7 @@ model User {
   event_favorites EventFavorite[]
 
   stripe_connect_account StripeConnectAccount?
+  event_tickets          EventTicket[]
 
   @@map("users")
 }
@@ -132,6 +135,7 @@ model Event {
   messages        Message[]
   media           Media[]
   favorites       EventFavorite[]
+  tickets         EventTicket[]
 
   @@map("events")
 }
@@ -166,6 +170,28 @@ model StripeConnectAccount {
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@map("stripe_connect_accounts")
+}
+
+/// Billet d’un événement payant. Une ligne par personne et par événement.
+/// pending n’inscrit pas le participant : le webhook le fera au passage paid.
+model EventTicket {
+  id                       String    @id @default(uuid()) @db.Uuid
+  event_id                 String    @db.Uuid
+  user_id                  String    @db.Uuid
+  status                   String    @default("pending")
+  amount_cents             Int
+  currency                 String    @default("EUR")
+  stripe_payment_intent_id String?   @unique
+  stripe_refund_id         String?
+  created_at               DateTime  @default(now()) @db.Timestamptz(6)
+  paid_at                  DateTime? @db.Timestamptz(6)
+  refunded_at              DateTime? @db.Timestamptz(6)
+
+  event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([event_id, user_id])
+  @@map("event_tickets")
 }
 
 /// Favori d’un événement. Une ligne par personne et par événement.

@@ -6,7 +6,8 @@ import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
 import { eventsInFavoriteOrder, withIsFavorite } from './event-favorite';
-import { EVENT_CURRENCY, isPriceChange, paidEventNeedsOnboarding } from './event-price';
+import { EVENT_CURRENCY, isPriceChange, joinRequiresPayment, paidEventNeedsOnboarding } from './event-price';
+import { paymentRequired } from '../stripe/ticket-payment.errors';
 import { stripeOnboardingRequired } from '../stripe/stripe-connect.errors';
 import { StripeConnectService } from '../stripe/stripe-connect.service';
 import { NearbyQuery, toNearbyEvent } from './nearby-query';
@@ -496,9 +497,11 @@ export class EventsService {
           created_by: string | null;
           max_participants: number | null;
           is_active: boolean;
+          price_cents: number;
         }>
       >`
-        SELECT "id"::text AS id, "created_by"::text AS created_by, "max_participants", "is_active"
+        SELECT "id"::text AS id, "created_by"::text AS created_by, "max_participants", "is_active",
+               "price_cents"
         FROM "events"
         WHERE "id"::text = ${id}
         FOR UPDATE
@@ -512,6 +515,9 @@ export class EventsService {
       }
       if (!event.is_active) {
         throw new ConflictException('Événement annulé');
+      }
+      if (joinRequiresPayment(event.price_cents)) {
+        throw paymentRequired();
       }
 
       const existingParticipant = await tx.eventParticipant.findUnique({
