@@ -17,12 +17,13 @@ describe('notification interne', () => {
     });
   });
 
-  it('couvre les quatre envois', () => {
+  it('couvre les envois', () => {
     expect(Object.values(INBOX_TYPES).sort()).toEqual([
       'event_cancelled',
       'event_join',
       'event_message',
       'event_reminder',
+      'ticket_paid',
     ]);
   });
 

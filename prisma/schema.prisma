@@ -328,3 +328,13 @@ model Media {
 
   @@map("media")
 }
+
+/// Événement Stripe déjà accepté. L'insert précède le traitement :
+/// une seconde livraison s'arrête sans rejouer le paiement.
+model StripeEvent {
+  id          String   @id
+  type        String
+  received_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("stripe_events")
+}

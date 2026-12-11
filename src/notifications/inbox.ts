@@ -3,6 +3,7 @@ export const INBOX_TYPES = {
   cancelled: 'event_cancelled',
   reminder: 'event_reminder',
   message: 'event_message',
+  ticketPaid: 'ticket_paid',
 } as const;
 
 export type InboxType = (typeof INBOX_TYPES)[keyof typeof INBOX_TYPES];

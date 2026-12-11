@@ -27,7 +27,10 @@ async function bootstrap() {
   const port = process.env.PORT || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    // Le webhook Stripe signe les octets reçus, pas le JSON réinterprété.
+    rawBody: true,
+  });
 
   const expressApp = app.getHttpAdapter().getInstance() as {
     set?: (key: string, value: unknown) => void;
