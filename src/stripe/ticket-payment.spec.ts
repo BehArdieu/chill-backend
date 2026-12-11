@@ -3,6 +3,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import Stripe from 'stripe';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { EventTicketsService } from '../events/event-tickets.service';
+import { TicketRefundService } from '../events/ticket-refund.service';
 import { StripePaymentApi } from './stripe-payment.api';
 import { paymentRequired } from './ticket-payment.errors';
 import {
@@ -185,6 +186,7 @@ describe('PaymentIntent d’un billet', () => {
       prisma as unknown as PrismaService,
       payments as unknown as StripePaymentApi,
       config({}),
+      { recover: async () => undefined } as TicketRefundService,
     );
     return { service, calls, tickets, user, getIntentInput: () => intentInput };
   }

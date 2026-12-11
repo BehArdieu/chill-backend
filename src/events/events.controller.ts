@@ -250,7 +250,7 @@ export class EventsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Annuler un événement' })
+  @ApiOperation({ summary: 'Annuler un événement. Les billets payés sont remboursés sans bloquer la réponse.' })
   @ApiResponse({ status: 200, description: 'Événement annulé' })
   @ApiResponse({ status: 403, description: 'Réservé au créateur' })
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })

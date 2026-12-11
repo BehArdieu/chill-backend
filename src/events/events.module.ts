@@ -5,11 +5,12 @@ import { EventMessagesService } from './event-messages.service';
 import { EventReminderService } from './event-reminder.service';
 import { EventTicketsService } from './event-tickets.service';
 import { EventsService } from './events.service';
+import { TicketRefundService } from './ticket-refund.service';
 
 @Module({
   imports: [StripeModule],
   controllers: [EventsController],
-  providers: [EventsService, EventReminderService, EventMessagesService, EventTicketsService],
+  providers: [EventsService, EventReminderService, EventMessagesService, EventTicketsService, TicketRefundService],
   exports: [EventsService],
 })
 export class EventsModule {}

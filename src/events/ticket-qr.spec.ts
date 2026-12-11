@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { EventTicketsService } from './event-tickets.service';
+import { TicketRefundService } from './ticket-refund.service';
 import { StripePaymentApi } from '../stripe/stripe-payment.api';
 import { qrExpirySeconds, readTicketQr, signTicketQr, ticketQrExpiresAt } from './ticket-qr';
 
@@ -71,6 +72,7 @@ function harness(options?: {
     prisma as unknown as PrismaService,
     {} as StripePaymentApi,
     config({ TICKET_QR_SECRET: options?.secret === undefined ? SECRET : options.secret ?? undefined }),
+    { recover: async () => undefined } as TicketRefundService,
   );
   return { service, state };
 }
