@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe = require('stripe');
 import { rejectPublishableSecret, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
+import { destinationRefundFlags, paymentIntentAlreadyCanceled } from './ticket-refund';
 import { PaymentIntentView } from './ticket-payment';
 
 export type StripePayments = {
@@ -32,6 +33,10 @@ export class StripePaymentApi implements StripePayments {
 
   isConfigured(): boolean {
     return Boolean(this.secret()) && Boolean(this.publishableKey());
+  }
+
+  hasSecretKey(): boolean {
+    return Boolean(this.secret());
   }
 
   publishableKey(): string | null {
@@ -109,6 +114,39 @@ export class StripePaymentApi implements StripePayments {
     }
   }
 
+  async refundDestinationCharge(input: {
+    paymentIntentId: string;
+    idempotencyKey: string;
+  }): Promise<string> {
+    try {
+      const stripe = this.secretClient();
+      const intent = await stripe.paymentIntents.retrieve(input.paymentIntentId);
+      const refund = await stripe.refunds.create({
+        payment_intent: input.paymentIntentId,
+        reason: 'requested_by_customer',
+        ...destinationRefundFlags(intent.application_fee_amount ?? 0),
+      }, { idempotencyKey: input.idempotencyKey });
+      return refund.id;
+    } catch (error) {
+      throw stripeUnavailable(error);
+    }
+  }
+
+  async cancelOpenPaymentIntent(paymentIntentId: string, idempotencyKey: string): Promise<void> {
+    try {
+      await this.secretClient().paymentIntents.cancel(
+        paymentIntentId,
+        {},
+        { idempotencyKey },
+      );
+    } catch (error) {
+      if (paymentIntentAlreadyCanceled(error)) {
+        return;
+      }
+      throw stripeUnavailable(error);
+    }
+  }
+
   async createEphemeralKey(customerId: string): Promise<string> {
     try {
       const key = await this.sdk().ephemeralKeys.create(
@@ -129,9 +167,9 @@ export class StripePaymentApi implements StripePayments {
     return value || undefined;
   }
 
-  private sdk(): Stripe {
+  private secretClient(): Stripe {
     const key = this.secret();
-    if (!key || !this.publishableKey()) {
+    if (!key) {
       throw stripeNotConfigured();
     }
     rejectPublishableSecret(key);
@@ -139,6 +177,13 @@ export class StripePaymentApi implements StripePayments {
       this.client = this.createClient(key);
     }
     return this.client;
+  }
+
+  private sdk(): Stripe {
+    if (!this.publishableKey()) {
+      throw stripeNotConfigured();
+    }
+    return this.secretClient();
   }
 
   protected createClient(secretKey: string): Stripe {

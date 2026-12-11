@@ -187,6 +187,9 @@ model EventTicket {
   paid_at                  DateTime? @db.Timestamptz(6)
   refunded_at              DateTime? @db.Timestamptz(6)
   checked_in_at            DateTime? @db.Timestamptz(6)
+  /// PaymentIntent pending annulé après l’annulation de l’événement.
+  /// Évite de redemander l’annulation à Stripe à chaque reprise.
+  intent_voided_at         DateTime? @db.Timestamptz(6)
 
   event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
