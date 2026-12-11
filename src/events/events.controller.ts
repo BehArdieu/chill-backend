@@ -19,6 +19,7 @@ import { EventTicketsService } from './event-tickets.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { CreateEventMessageDto } from './dto/create-event-message.dto';
+import { CheckInDto } from './dto/check-in.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { parsePassionQuery } from '../common/passion-slugs';
@@ -206,10 +207,27 @@ export class EventsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Billet de l’utilisateur connecté pour cet événement' })
-  @ApiResponse({ status: 200, description: '{ ticket_id, status, amount_cents, currency }' })
+  @ApiResponse({ status: 200, description: '{ ticket_id, status, amount_cents, currency, qr_token? }' })
   @ApiResponse({ status: 404, description: 'Aucun billet' })
+  @ApiResponse({ status: 503, description: 'Jeton QR non configuré pour un billet payé' })
   async ticket(@Param('id') id: string, @Request() req) {
     const data = await this.eventTicketsService.getMine(id, req.user.id);
+    return { success: true, data };
+  }
+
+  @Post(':id/check-in')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Contrôler un billet à partir de son jeton QR' })
+  @ApiResponse({ status: 200, description: 'checked_in ou already_checked_in' })
+  @ApiResponse({ status: 400, description: 'Jeton invalide ou expiré' })
+  @ApiResponse({ status: 403, description: 'Réservé au créateur' })
+  @ApiResponse({ status: 404, description: 'Billet ou événement inconnu' })
+  @ApiResponse({ status: 409, description: 'Billet non payé ou remboursé' })
+  @ApiResponse({ status: 503, description: 'Jeton QR non configuré' })
+  async checkIn(@Param('id') id: string, @Body() dto: CheckInDto, @Request() req) {
+    const data = await this.eventTicketsService.checkIn(id, req.user.id, dto.token);
     return { success: true, data };
   }
 

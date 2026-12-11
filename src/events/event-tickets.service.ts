@@ -4,9 +4,20 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma/prisma.service';
-import { isEventOrganizer } from './event-capacity';
+import { isEventOrganizer, participantName } from './event-capacity';
 import { joinRequiresPayment } from './event-price';
+import {
+  checkInForbidden,
+  qrExpired,
+  qrExpirySeconds,
+  qrInvalid,
+  qrNotConfigured,
+  readTicketQr,
+  signTicketQr,
+  ticketNotPaid,
+} from './ticket-qr';
 import { StripePaymentApi } from '../stripe/stripe-payment.api';
 import { stripeNotConfigured } from '../stripe/stripe-connect.errors';
 import {
@@ -23,6 +34,20 @@ import {
   paymentSeatTaken,
 } from '../stripe/ticket-payment';
 
+type TicketScan = {
+  id: string;
+  status: string;
+  checked_in_at: Date | string | null;
+  user_id: string;
+  username: string;
+  first_name: string;
+  last_name: string;
+};
+
+function asDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
 type TicketRow = {
   id: string;
   event_id: string;
@@ -38,27 +63,156 @@ export class EventTicketsService {
   constructor(
     private prisma: PrismaService,
     private payments: StripePaymentApi,
+    private config: ConfigService,
   ) {}
 
   async getMine(eventId: string, userId: string) {
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; status: string; amount_cents: number; currency: string }>
+      Array<{
+        id: string;
+        status: string;
+        amount_cents: number;
+        currency: string;
+        start_date: Date | string;
+        end_date: Date | string | null;
+      }>
     >`
-      SELECT "id"::text AS id, "status", "amount_cents", "currency"
-      FROM "event_tickets"
-      WHERE "event_id"::text = ${eventId}
-        AND "user_id"::text = ${userId}
+      SELECT t."id"::text AS id, t."status", t."amount_cents", t."currency",
+             e."start_date", e."end_date"
+      FROM "event_tickets" t
+      JOIN "events" e ON e."id" = t."event_id"
+      WHERE t."event_id"::text = ${eventId}
+        AND t."user_id"::text = ${userId}
     `;
     const ticket = rows[0];
     if (!ticket) {
       throw new NotFoundException('Billet non trouvé');
     }
-    return {
+    const data = {
       ticket_id: ticket.id,
       status: ticket.status,
       amount_cents: ticket.amount_cents,
       currency: ticket.currency,
     };
+    if (ticket.status !== 'paid') {
+      return data;
+    }
+    const secret = this.qrSecret();
+    if (!secret) {
+      throw qrNotConfigured();
+    }
+    const start = asDate(ticket.start_date);
+    const end = ticket.end_date == null ? null : asDate(ticket.end_date);
+    return {
+      ...data,
+      qr_token: signTicketQr({
+        ticket_id: ticket.id,
+        event_id: eventId,
+        exp: qrExpirySeconds(start, end),
+      }, secret),
+    };
+  }
+
+  async checkIn(eventId: string, userId: string, token: string) {
+    const secret = this.qrSecret();
+    if (!secret) {
+      throw qrNotConfigured();
+    }
+
+    const events = await this.prisma.$queryRaw<
+      Array<{ id: string; created_by: string | null }>
+    >`
+      SELECT "id"::text AS id, "created_by"::text AS created_by
+      FROM "events"
+      WHERE "id"::text = ${eventId}
+    `;
+    const event = events[0];
+    if (!event) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+    if (!isEventOrganizer(event.created_by, userId)) {
+      throw checkInForbidden();
+    }
+
+    const qr = readTicketQr(token, secret, new Date());
+    if (!qr.ok) {
+      throw ('reason' in qr && qr.reason === 'expired') ? qrExpired() : qrInvalid();
+    }
+    if (qr.payload.event_id.toLowerCase() !== eventId.toLowerCase()) {
+      throw qrInvalid();
+    }
+
+    const tickets = await this.prisma.$queryRaw<TicketScan[]>`
+      SELECT t."id"::text AS id, t."status", t."checked_in_at",
+             t."user_id"::text AS user_id,
+             u."username", u."first_name", u."last_name"
+      FROM "event_tickets" t
+      JOIN "users" u ON u."id" = t."user_id"
+      WHERE t."id"::text = ${qr.payload.ticket_id}
+        AND t."event_id"::text = ${eventId}
+    `;
+    const ticket = tickets[0];
+    if (!ticket) {
+      throw new NotFoundException('Billet non trouvé');
+    }
+    if (ticket.status === 'refunded') {
+      throw ticketRefunded();
+    }
+    if (ticket.status !== 'paid') {
+      throw ticketNotPaid();
+    }
+
+    const participant = {
+      id: ticket.user_id,
+      name: participantName(ticket),
+    };
+    if (ticket.checked_in_at) {
+      return {
+        status: 'already_checked_in' as const,
+        ticket_id: ticket.id,
+        participant,
+        checked_in_at: asDate(ticket.checked_in_at),
+      };
+    }
+
+    const stamped = await this.prisma.$queryRaw<Array<{ checked_in_at: Date }>>`
+      UPDATE "event_tickets"
+      SET "checked_in_at" = CURRENT_TIMESTAMP
+      WHERE "id"::text = ${ticket.id}
+        AND "event_id"::text = ${eventId}
+        AND "status" = 'paid'
+        AND "checked_in_at" IS NULL
+      RETURNING "checked_in_at"
+    `;
+    if (!stamped[0]) {
+      const again = await this.prisma.$queryRaw<Array<{ checked_in_at: Date | null }>>`
+        SELECT "checked_in_at"
+        FROM "event_tickets"
+        WHERE "id"::text = ${ticket.id}
+          AND "event_id"::text = ${eventId}
+      `;
+      if (!again[0]?.checked_in_at) {
+        throw ticketNotPaid();
+      }
+      return {
+        status: 'already_checked_in' as const,
+        ticket_id: ticket.id,
+        participant,
+        checked_in_at: asDate(again[0].checked_in_at),
+      };
+    }
+
+    return {
+      status: 'checked_in' as const,
+      ticket_id: ticket.id,
+      participant,
+      checked_in_at: asDate(stamped[0].checked_in_at),
+    };
+  }
+
+  private qrSecret(): string | null {
+    const value = this.config.get<string>('TICKET_QR_SECRET')?.trim();
+    return value || null;
   }
 
   async createPaymentIntent(eventId: string, userId: string) {
