@@ -72,7 +72,10 @@ export class StripeConnectService {
     });
 
     if (!account) {
-      const created = await this.stripe.createExpressAccount({ userId });
+      const created = await this.stripe.createExpressAccount({
+        userId,
+        email: await this.userEmail(userId),
+      });
       try {
         account = await this.prisma.stripeConnectAccount.create({
           data: { user_id: userId, ...created },
@@ -88,7 +91,10 @@ export class StripeConnectService {
     } else {
       const viewed = await this.stripe.describeAccount(account.stripe_account_id);
       if (viewed.replace) {
-        const created = await this.stripe.createExpressAccount({ userId });
+        const created = await this.stripe.createExpressAccount({
+          userId,
+          email: await this.userEmail(userId),
+        });
         console.error(`Compte Connect ${account.stripe_account_id} remplacé : ancien compte v1 ou mal configuré`);
         account = await this.prisma.stripeConnectAccount.update({
           where: { user_id: userId },
@@ -112,5 +118,13 @@ export class StripeConnectService {
       refreshUrl: urls.refreshUrl,
     });
     return { url };
+  }
+
+  private async userEmail(userId: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    return user?.email ?? null;
   }
 }

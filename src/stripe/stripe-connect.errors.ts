@@ -23,6 +23,13 @@ export function stripeNotConfigured(): ServiceUnavailableException {
   });
 }
 
+export function stripeContactEmailMissing(): BadRequestException {
+  return new BadRequestException({
+    success: false,
+    message: 'Un e-mail est requis pour ouvrir le compte Stripe.',
+  });
+}
+
 export function stripeReturnUrlMissing(): ServiceUnavailableException {
   return new ServiceUnavailableException({
     success: false,
