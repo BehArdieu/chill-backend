@@ -132,7 +132,7 @@ export class UsersController {
   @Get('me/stripe-connect')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'État du compte Stripe Connect du créateur' })
+  @ApiOperation({ summary: 'État du compte Stripe Connect, relu chez Stripe puis replié sur la base' })
   @ApiResponse({ status: 200, description: '{ has_account, charges_enabled, payouts_enabled, details_submitted }' })
   @ApiResponse({ status: 401, description: 'Non authentifié' })
   async stripeConnectStatus(@Request() req) {

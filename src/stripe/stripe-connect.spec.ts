@@ -92,7 +92,11 @@ describe('contrat Connect', () => {
 describe('onboarding Connect', () => {
   const userId = '6b0d0b1a-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
 
-  function harness(options?: { configured?: boolean; env?: Record<string, string | undefined> }) {
+  function harness(options?: {
+    configured?: boolean;
+    env?: Record<string, string | undefined>;
+    retrieveError?: unknown;
+  }) {
     const rows = new Map<string, ConnectSnapshot & { user_id: string }>();
     const calls = { create: 0, retrieve: 0, link: 0 };
     let linkInput: { accountId: string; returnUrl: string; refreshUrl: string } | null = null;
@@ -109,6 +113,9 @@ describe('onboarding Connect', () => {
       },
       retrieveAccount: async (accountId: string) => {
         calls.retrieve += 1;
+        if (options?.retrieveError) {
+          throw options.retrieveError;
+        }
         return {
           stripe_account_id: accountId,
           charges_enabled: true,
@@ -157,6 +164,54 @@ describe('onboarding Connect', () => {
       details_submitted: false,
     });
     expect(calls.create).toBe(0);
+    expect(calls.retrieve).toBe(0);
+  });
+
+  it('relit le compte chez Stripe et enregistre les drapeaux', async () => {
+    const { service, rows, calls } = harness();
+    rows.set(userId, {
+      user_id: userId,
+      stripe_account_id: 'acct_old',
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: false,
+    });
+
+    await expect(service.status(userId)).resolves.toEqual({
+      has_account: true,
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    });
+    expect(calls.retrieve).toBe(1);
+    expect(rows.get(userId)).toEqual({
+      user_id: userId,
+      stripe_account_id: 'acct_old',
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    });
+    await expect(service.chargesEnabled(userId)).resolves.toBe(true);
+  });
+
+  it('renvoie les drapeaux en base si Stripe échoue', async () => {
+    const { service, rows, calls } = harness({ retrieveError: new Error('stripe down') });
+    rows.set(userId, {
+      user_id: userId,
+      stripe_account_id: 'acct_old',
+      charges_enabled: false,
+      payouts_enabled: true,
+      details_submitted: true,
+    });
+
+    await expect(service.status(userId)).resolves.toEqual({
+      has_account: true,
+      charges_enabled: false,
+      payouts_enabled: true,
+      details_submitted: true,
+    });
+    expect(calls.retrieve).toBe(1);
+    expect(rows.get(userId)?.charges_enabled).toBe(false);
   });
 
   it('répond 503 sans créer de compte si la clé manque', async () => {
