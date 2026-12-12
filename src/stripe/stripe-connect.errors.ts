@@ -2,6 +2,7 @@ import { BadRequestException, HttpException, ServiceUnavailableException } from 
 import {
   STRIPE_INVALID_KEY,
   classifyStripeFailure,
+  formatStripeFailureLog,
   isPublishableStripeKey,
 } from './stripe-failure';
 
@@ -41,12 +42,12 @@ export function rejectPublishableSecret(key: string): void {
   });
 }
 
-export function stripeUnavailable(error: unknown): ServiceUnavailableException {
+export function stripeUnavailable(error: unknown, operation = 'stripe'): ServiceUnavailableException {
   if (error instanceof HttpException) {
     throw error;
   }
+  console.error(formatStripeFailureLog(operation, error));
   const failure = classifyStripeFailure(error);
-  console.error(`Appel Stripe échoué (${failure.logType}, code=${failure.logCode})`);
   return new ServiceUnavailableException({
     success: false,
     code: failure.code,

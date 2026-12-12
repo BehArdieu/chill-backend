@@ -56,7 +56,7 @@ export class StripePaymentApi implements StripePayments {
       });
       return customer.id;
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'createCustomer');
     }
   }
 
@@ -91,11 +91,11 @@ export class StripePaymentApi implements StripePayments {
         { idempotencyKey: input.idempotencyKey },
       );
       if (!intent.client_secret) {
-        throw stripeUnavailable(new Error('missing_client_secret'));
+        throw stripeUnavailable(new Error('missing_client_secret'), 'createPaymentIntent');
       }
       return { id: intent.id, client_secret: intent.client_secret };
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'createPaymentIntent');
     }
   }
 
@@ -110,7 +110,7 @@ export class StripePaymentApi implements StripePayments {
         client_secret: intent.client_secret ?? null,
       };
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'retrievePaymentIntent');
     }
   }
 
@@ -128,7 +128,7 @@ export class StripePaymentApi implements StripePayments {
       }, { idempotencyKey: input.idempotencyKey });
       return refund.id;
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'refundDestinationCharge');
     }
   }
 
@@ -143,7 +143,7 @@ export class StripePaymentApi implements StripePayments {
       if (paymentIntentAlreadyCanceled(error)) {
         return;
       }
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'cancelOpenPaymentIntent');
     }
   }
 
@@ -154,11 +154,11 @@ export class StripePaymentApi implements StripePayments {
         { apiVersion: Stripe.API_VERSION },
       );
       if (!key.secret) {
-        throw stripeUnavailable(new Error('missing_ephemeral_secret'));
+        throw stripeUnavailable(new Error('missing_ephemeral_secret'), 'createEphemeralKey');
       }
       return key.secret;
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'createEphemeralKey');
     }
   }
 

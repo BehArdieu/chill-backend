@@ -40,7 +40,7 @@ export class StripeConnectApi implements StripeConnectClient {
       });
       return snapshotFromStripeAccount(account);
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'createExpressAccount');
     }
   }
 
@@ -49,7 +49,7 @@ export class StripeConnectApi implements StripeConnectClient {
       const account = await this.sdk().accounts.retrieve(accountId);
       return snapshotFromStripeAccount(account);
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'retrieveAccount');
     }
   }
 
@@ -67,7 +67,7 @@ export class StripeConnectApi implements StripeConnectClient {
       });
       return link.url;
     } catch (error) {
-      throw stripeUnavailable(error);
+      throw stripeUnavailable(error, 'createOnboardingLink');
     }
   }
 
