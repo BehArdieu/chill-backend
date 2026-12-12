@@ -2,11 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe = require('stripe');
 import { rejectPublishableSecret, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
-import { ConnectSnapshot, platformCollectsLosses, snapshotFromStripeAccount } from './stripe-connect';
+import {
+  accountMustBeReplaced,
+  ConnectSnapshot,
+  snapshotFromV2Account,
+  V2ConnectAccount,
+  v2AccountIncompatible,
+} from './stripe-connect';
 
 export type ConnectAccountView = {
   snapshot: ConnectSnapshot;
-  platformCollectsLosses: boolean;
+  replace: boolean;
 };
 
 export type StripeConnectClient = {
@@ -29,22 +35,34 @@ export class StripeConnectApi implements StripeConnectClient {
 
   async createExpressAccount(input: { userId: string; email: string | null }): Promise<ConnectSnapshot> {
     try {
-      const account = await this.sdk().accounts.create({
-        country: 'FR',
-        email: input.email ?? undefined,
-        capabilities: {
-          card_payments: { requested: true },
-          transfers: { requested: true },
+      const account = await this.sdk().v2.core.accounts.create({
+        contact_email: input.email ?? undefined,
+        dashboard: 'express',
+        identity: { country: 'FR' },
+        defaults: {
+          responsibilities: {
+            fees_collector: 'application',
+            losses_collector: 'stripe',
+          },
         },
-        controller: {
-          stripe_dashboard: { type: 'express' },
-          fees: { payer: 'application' },
-          losses: { payments: 'stripe' },
-          requirement_collection: 'stripe',
+        configuration: {
+          recipient: {
+            capabilities: {
+              stripe_balance: {
+                stripe_transfers: { requested: true },
+              },
+            },
+          },
+          merchant: {
+            capabilities: {
+              card_payments: { requested: true },
+            },
+          },
         },
         metadata: { chill_user_id: input.userId },
+        include: ['configuration.recipient', 'configuration.merchant', 'defaults', 'requirements'],
       });
-      return snapshotFromStripeAccount(account);
+      return snapshotFromV2Account(account);
     } catch (error) {
       throw stripeUnavailable(error, 'createExpressAccount');
     }
@@ -57,14 +75,31 @@ export class StripeConnectApi implements StripeConnectClient {
 
   async describeAccount(accountId: string): Promise<ConnectAccountView> {
     try {
-      const account = await this.sdk().accounts.retrieve(accountId);
-      return {
-        snapshot: snapshotFromStripeAccount(account),
-        platformCollectsLosses: platformCollectsLosses(account),
-      };
+      const account = await this.sdk().v2.core.accounts.retrieve(accountId, {
+        include: ['configuration.recipient', 'configuration.merchant', 'defaults', 'requirements'],
+      });
+      return this.viewOf(account);
     } catch (error) {
+      if (v2AccountIncompatible(error)) {
+        return {
+          snapshot: {
+            stripe_account_id: accountId,
+            charges_enabled: false,
+            payouts_enabled: false,
+            details_submitted: false,
+          },
+          replace: true,
+        };
+      }
       throw stripeUnavailable(error, 'retrieveAccount');
     }
+  }
+
+  private viewOf(account: V2ConnectAccount): ConnectAccountView {
+    return {
+      snapshot: snapshotFromV2Account(account),
+      replace: accountMustBeReplaced(account),
+    };
   }
 
   async createOnboardingLink(input: {
@@ -73,11 +108,15 @@ export class StripeConnectApi implements StripeConnectClient {
     refreshUrl: string;
   }): Promise<string> {
     try {
-      const link = await this.sdk().accountLinks.create({
+      const link = await this.sdk().v2.core.accountLinks.create({
         account: input.accountId,
-        type: 'account_onboarding',
-        return_url: input.returnUrl,
-        refresh_url: input.refreshUrl,
+        use_case: {
+          type: 'account_onboarding',
+          account_onboarding: {
+            return_url: input.returnUrl,
+            refresh_url: input.refreshUrl,
+          },
+        },
       });
       return link.url;
     } catch (error) {
