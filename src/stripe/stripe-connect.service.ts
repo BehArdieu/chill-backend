@@ -93,11 +93,27 @@ export class StripeConnectService {
         });
       }
     } else {
-      const refreshed = await this.stripe.retrieveAccount(account.stripe_account_id);
-      account = await this.prisma.stripeConnectAccount.update({
-        where: { user_id: userId },
-        data: refreshed,
-      });
+      const viewed = await this.stripe.describeAccount(account.stripe_account_id);
+      if (viewed.platformCollectsLosses) {
+        const user = await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { email: true },
+        });
+        const created = await this.stripe.createExpressAccount({
+          userId,
+          email: user?.email ?? null,
+        });
+        console.error(`Compte Connect ${account.stripe_account_id} remplacé : la plateforme en assumait les pertes`);
+        account = await this.prisma.stripeConnectAccount.update({
+          where: { user_id: userId },
+          data: created,
+        });
+      } else {
+        account = await this.prisma.stripeConnectAccount.update({
+          where: { user_id: userId },
+          data: viewed.snapshot,
+        });
+      }
     }
 
     if (!account) {
