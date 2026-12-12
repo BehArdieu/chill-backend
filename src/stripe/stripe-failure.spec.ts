@@ -109,6 +109,19 @@ describe('échec d’un appel Stripe', () => {
     expect(line).not.toContain('sk_live_abc');
   });
 
+  it('garde le message Stripe au-delà de 300 caractères', () => {
+    const guidance = `Stripe no longer recommends Accounts v1. ${'Use POST /v2/core/accounts. '.repeat(40)}`;
+    const line = formatStripeFailureLog('createExpressAccount', {
+      type: 'StripeInvalidRequestError',
+      rawType: 'invalid_request_error',
+      message: guidance,
+      requestId: 'req_long',
+    });
+    expect(line.length).toBeGreaterThan(300);
+    expect(line).toContain('POST /v2/core/accounts');
+    expect(line.endsWith('…')).toBe(false);
+  });
+
   it('relance une erreur HTTP déjà classée', () => {
     const missing = stripeNotConfigured();
     expect(() => stripeUnavailable(missing)).toThrow(missing);

@@ -20,6 +20,103 @@ export function platformCollectsLosses(account: {
   return account.controller?.losses?.payments === 'application';
 }
 
+type CapabilityStatus = { status?: string | null } | null | undefined;
+
+export type V2ConnectAccount = {
+  id: string;
+  defaults?: {
+    responsibilities?: { losses_collector?: string | null } | null;
+  } | null;
+  configuration?: {
+    recipient?: {
+      capabilities?: {
+        stripe_balance?: {
+          stripe_transfers?: CapabilityStatus;
+          payouts?: CapabilityStatus;
+        } | null;
+      } | null;
+    } | null;
+  } | null;
+  requirements?: {
+    summary?: { minimum_deadline?: { status?: string | null } | null } | null;
+    entries?: Array<{
+      awaiting_action_from?: string | null;
+      minimum_deadline?: { status?: string | null } | null;
+    }> | null;
+  } | null;
+};
+
+const KEEPING_TRANSFER_STATUSES = new Set(['active', 'pending', 'restricted']);
+
+export function accountMustBeReplaced(account: V2ConnectAccount): boolean {
+  if (account.defaults?.responsibilities?.losses_collector === 'application') {
+    return true;
+  }
+  if (platformCollectsLosses(account as { controller?: { losses?: { payments?: string | null } } })) {
+    return true;
+  }
+  const status = account.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status;
+  return !status || !KEEPING_TRANSFER_STATUSES.has(status);
+}
+
+export function v2AccountIncompatible(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const record = error as { code?: unknown; raw?: { code?: unknown }; message?: unknown };
+  const code = typeof record.code === 'string'
+    ? record.code
+    : typeof record.raw?.code === 'string'
+      ? record.raw.code
+      : '';
+  if (code === 'v1_account_instead_of_v2_account' || code === 'account_not_yet_compatible_with_v2') {
+    return true;
+  }
+  const message = typeof record.message === 'string' ? record.message : '';
+  return /accounts v1/i.test(message) && /\/v2\/core\/accounts/i.test(message);
+}
+
+export function snapshotFromV2Account(account: V2ConnectAccount): ConnectSnapshot {
+  const balance = account.configuration?.recipient?.capabilities?.stripe_balance;
+  return {
+    stripe_account_id: account.id,
+    charges_enabled: balance?.stripe_transfers?.status === 'active',
+    payouts_enabled: balance?.payouts?.status === 'active',
+    details_submitted: !creatorStillOwes(account.requirements),
+  };
+}
+
+export function snapshotFromConnectPayload(account: Record<string, unknown>): ConnectSnapshot | null {
+  const id = typeof account.id === 'string' ? account.id : '';
+  if (!id) {
+    return null;
+  }
+  if (account.configuration && typeof account.configuration === 'object') {
+    return snapshotFromV2Account({ id, ...account } as V2ConnectAccount);
+  }
+  return snapshotFromStripeAccount({
+    id,
+    charges_enabled: account.charges_enabled === true,
+    payouts_enabled: account.payouts_enabled === true,
+    details_submitted: account.details_submitted === true,
+  });
+}
+
+function creatorStillOwes(requirements: V2ConnectAccount['requirements']): boolean {
+  if (!requirements) {
+    return true;
+  }
+  const entries = requirements.entries;
+  if (entries) {
+    return entries.some((entry) =>
+      entry.awaiting_action_from !== 'stripe'
+      && (entry.minimum_deadline?.status === 'currently_due' || entry.minimum_deadline?.status === 'past_due'),
+    );
+  }
+  const summary = requirements.summary?.minimum_deadline?.status;
+  return summary === 'currently_due' || summary === 'past_due';
+}
+
 export function snapshotFromStripeAccount(account: {
   id: string;
   charges_enabled?: boolean;

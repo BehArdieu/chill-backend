@@ -9,12 +9,15 @@ import {
   STRIPE_ONBOARDING_REQUIRED,
 } from './stripe-connect.errors';
 import {
+  accountMustBeReplaced,
   connectAppUrl,
   connectReturnUrls,
   ConnectSnapshot,
   platformCollectsLosses,
-  snapshotFromStripeAccount,
+  snapshotFromV2Account,
   toConnectStatus,
+  v2AccountIncompatible,
+  snapshotFromStripeAccount,
 } from './stripe-connect';
 import { StripeConnectService } from './stripe-connect.service';
 
@@ -50,6 +53,89 @@ describe('contrat Connect', () => {
     expect(platformCollectsLosses({ controller: { losses: { payments: 'application' } } })).toBe(true);
     expect(platformCollectsLosses({ controller: { losses: { payments: 'stripe' } } })).toBe(false);
     expect(platformCollectsLosses({})).toBe(false);
+  });
+
+  it('mappe un compte v2 vers les drapeaux en base', () => {
+    const ready = snapshotFromV2Account({
+      id: 'acct_v2',
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { status: 'active' },
+              payouts: { status: 'active' },
+            },
+          },
+        },
+      },
+      requirements: { entries: [] },
+    });
+    expect(ready).toEqual({
+      stripe_account_id: 'acct_v2',
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    });
+
+    const waiting = snapshotFromV2Account({
+      id: 'acct_v2',
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { status: 'pending' },
+              payouts: { status: 'pending' },
+            },
+          },
+        },
+      },
+      requirements: {
+        entries: [{
+          awaiting_action_from: 'user',
+          minimum_deadline: { status: 'currently_due' },
+        }],
+      },
+    });
+    expect(waiting.charges_enabled).toBe(false);
+    expect(waiting.details_submitted).toBe(false);
+
+    const stripeReview = snapshotFromV2Account({
+      id: 'acct_v2',
+      requirements: {
+        entries: [{
+          awaiting_action_from: 'stripe',
+          minimum_deadline: { status: 'currently_due' },
+        }],
+      },
+    });
+    expect(stripeReview.details_submitted).toBe(true);
+  });
+
+  it('remplace un compte v1 ou sans transferts, et garde un compte v2 en cours', () => {
+    expect(accountMustBeReplaced({ id: 'acct_old' })).toBe(true);
+    expect(accountMustBeReplaced({
+      id: 'acct_losses',
+      defaults: { responsibilities: { losses_collector: 'application' } },
+      configuration: {
+        recipient: {
+          capabilities: { stripe_balance: { stripe_transfers: { status: 'active' } } },
+        },
+      },
+    })).toBe(true);
+    expect(accountMustBeReplaced({
+      id: 'acct_ok',
+      defaults: { responsibilities: { losses_collector: 'stripe' } },
+      configuration: {
+        recipient: {
+          capabilities: { stripe_balance: { stripe_transfers: { status: 'pending' } } },
+        },
+      },
+    })).toBe(false);
+    expect(v2AccountIncompatible({ code: 'v1_account_instead_of_v2_account' })).toBe(true);
+    expect(v2AccountIncompatible({
+      message: 'Create connected accounts with POST /v2/core/accounts instead of Accounts v1',
+    })).toBe(true);
+    expect(v2AccountIncompatible({ code: 'account_invalid' })).toBe(false);
   });
 
   it('décrit un créateur sans compte', () => {
@@ -103,7 +189,7 @@ describe('onboarding Connect', () => {
     configured?: boolean;
     env?: Record<string, string | undefined>;
     retrieveError?: unknown;
-    platformCollectsLosses?: boolean;
+    replaceAccount?: boolean;
   }) {
     const rows = new Map<string, ConnectSnapshot & { user_id: string }>();
     const calls = { create: 0, retrieve: 0, link: 0 };
@@ -135,7 +221,7 @@ describe('onboarding Connect', () => {
             payouts_enabled: true,
             details_submitted: true,
           },
-          platformCollectsLosses: options?.platformCollectsLosses === true,
+          replace: options?.replaceAccount === true,
         };
       },
       createOnboardingLink: async (input: { accountId: string; returnUrl: string; refreshUrl: string }) => {
@@ -274,8 +360,8 @@ describe('onboarding Connect', () => {
     await expect(service.chargesEnabled(userId)).resolves.toBe(true);
   });
 
-  it('remplace un compte déjà stocké dont la plateforme assume les pertes', async () => {
-    const { service, rows, calls, getLinkInput } = harness({ platformCollectsLosses: true });
+  it('remplace un compte déjà stocké, v1 ou mal configuré', async () => {
+    const { service, rows, calls, getLinkInput } = harness({ replaceAccount: true });
     rows.set(userId, {
       user_id: userId,
       stripe_account_id: 'acct_old',
@@ -305,13 +391,12 @@ describe('client Stripe', () => {
     protected createClient(): Stripe {
       this.builds += 1;
       return {
-        accounts: {
-          create: async () => ({
-            id: 'acct_probe',
-            charges_enabled: false,
-            payouts_enabled: false,
-            details_submitted: false,
-          }),
+        v2: {
+          core: {
+            accounts: {
+              create: async () => ({ id: 'acct_probe' }),
+            },
+          },
         },
       } as unknown as Stripe;
     }
@@ -339,43 +424,110 @@ describe('client Stripe', () => {
     expect(api.builds).toBe(0);
   });
 
-  it('demande à Stripe d’assumer les pertes, sans type express', async () => {
+  it('crée un compte v2 recipient et merchant, pertes chez Stripe', async () => {
     let params: Record<string, unknown> | undefined;
+    let linkParams: Record<string, unknown> | undefined;
     class CaptureApi extends StripeConnectApi {
       protected createClient(): Stripe {
         return {
-          accounts: {
-            create: async (input: Record<string, unknown>) => {
-              params = input;
-              return {
-                id: 'acct_probe',
-                charges_enabled: false,
-                payouts_enabled: false,
-                details_submitted: false,
-              };
+          v2: {
+            core: {
+              accounts: {
+                create: async (input: Record<string, unknown>) => {
+                  params = input;
+                  return {
+                    id: 'acct_probe',
+                    configuration: {
+                      recipient: {
+                        capabilities: {
+                          stripe_balance: {
+                            stripe_transfers: { status: 'pending' },
+                            payouts: { status: 'pending' },
+                          },
+                        },
+                      },
+                    },
+                    requirements: { entries: [] },
+                  };
+                },
+                retrieve: async () => {
+                  const error = new Error('v1 account');
+                  (error as { code?: string }).code = 'v1_account_instead_of_v2_account';
+                  throw error;
+                },
+              },
+              accountLinks: {
+                create: async (input: Record<string, unknown>) => {
+                  linkParams = input;
+                  return { url: 'https://connect.stripe.com/setup/s/v2' };
+                },
+              },
             },
           },
         } as unknown as Stripe;
       }
     }
     const api = new CaptureApi(config({ STRIPE_SECRET_KEY: 'sk_test_unit' }));
-    await api.createExpressAccount({ userId: 'user-1', email: 'lea@chill.app' });
+    await expect(api.createExpressAccount({ userId: 'user-1', email: 'lea@chill.app' })).resolves.toEqual({
+      stripe_account_id: 'acct_probe',
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: true,
+    });
     expect(params).toEqual({
-      country: 'FR',
-      email: 'lea@chill.app',
-      capabilities: {
-        card_payments: { requested: true },
-        transfers: { requested: true },
+      contact_email: 'lea@chill.app',
+      dashboard: 'express',
+      identity: { country: 'FR' },
+      defaults: {
+        responsibilities: {
+          fees_collector: 'application',
+          losses_collector: 'stripe',
+        },
       },
-      controller: {
-        stripe_dashboard: { type: 'express' },
-        fees: { payer: 'application' },
-        losses: { payments: 'stripe' },
-        requirement_collection: 'stripe',
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { requested: true },
+            },
+          },
+        },
+        merchant: {
+          capabilities: {
+            card_payments: { requested: true },
+          },
+        },
       },
       metadata: { chill_user_id: 'user-1' },
+      include: ['configuration.recipient', 'configuration.merchant', 'defaults', 'requirements'],
     });
     expect(params).not.toHaveProperty('type');
+    expect(params).not.toHaveProperty('controller');
+
+    await expect(api.describeAccount('acct_old')).resolves.toEqual({
+      snapshot: {
+        stripe_account_id: 'acct_old',
+        charges_enabled: false,
+        payouts_enabled: false,
+        details_submitted: false,
+      },
+      replace: true,
+    });
+    await expect(api.createOnboardingLink({
+      accountId: 'acct_probe',
+      returnUrl: 'https://api.chill.app/stripe/connect/return',
+      refreshUrl: 'https://api.chill.app/stripe/connect/refresh',
+    })).resolves.toBe('https://connect.stripe.com/setup/s/v2');
+    expect(linkParams).toEqual({
+      account: 'acct_probe',
+      use_case: {
+        type: 'account_onboarding',
+        account_onboarding: {
+          return_url: 'https://api.chill.app/stripe/connect/return',
+          refresh_url: 'https://api.chill.app/stripe/connect/refresh',
+        },
+      },
+    });
   });
 
   it('construit le SDK seulement au premier appel', async () => {

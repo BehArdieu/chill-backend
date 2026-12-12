@@ -8,7 +8,7 @@ import Stripe = require('stripe');
 import { PrismaService } from '../common/prisma/prisma.service';
 import { saveInboxNotification } from '../notifications/inbox';
 import { sendExpoPush } from '../notifications/expo-push';
-import { snapshotFromStripeAccount, isUniqueViolation } from './stripe-connect';
+import { snapshotFromConnectPayload, isUniqueViolation } from './stripe-connect';
 import { stripeNotConfigured } from './stripe-connect.errors';
 import {
   PaidNotice,
@@ -281,16 +281,10 @@ export class StripeWebhookService {
   }
 
   private async onAccountUpdated(account: Record<string, unknown>): Promise<void> {
-    const id = stringField(account, 'id');
-    if (!id) {
+    const snapshot = snapshotFromConnectPayload(account);
+    if (!snapshot) {
       return;
     }
-    const snapshot = snapshotFromStripeAccount({
-      id,
-      charges_enabled: account.charges_enabled === true,
-      payouts_enabled: account.payouts_enabled === true,
-      details_submitted: account.details_submitted === true,
-    });
     await this.prisma.stripeConnectAccount.updateMany({
       where: { stripe_account_id: snapshot.stripe_account_id },
       data: {

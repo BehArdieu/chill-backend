@@ -307,6 +307,34 @@ describe('webhook Stripe', () => {
     }]);
   });
 
+  it('mappe un account.updated v2 depuis stripe_transfers', async () => {
+    const { prisma, calls } = memory();
+    const service = new StripeWebhookService(config({ STRIPE_WEBHOOK_SECRET: SECRET }), prisma);
+    const event = signed('account.updated', {
+      id: 'acct_v2',
+      object: 'v2.core.account',
+      charges_enabled: false,
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { status: 'active' },
+              payouts: { status: 'pending' },
+            },
+          },
+        },
+      },
+      requirements: { entries: [] },
+      identity: { id_number: 'ne-pas-stocker' },
+    }, 'evt_v2_account');
+    await service.receive(event.raw, event.header);
+    expect(calls.connects).toEqual([{
+      charges_enabled: true,
+      payouts_enabled: false,
+      details_submitted: true,
+    }]);
+  });
+
   it('met à jour les drapeaux Connect sans stocker le KYC', async () => {
     const { prisma, calls } = memory();
     const service = new StripeWebhookService(config({ STRIPE_WEBHOOK_SECRET: SECRET }), prisma);

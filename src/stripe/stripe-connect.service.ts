@@ -94,7 +94,7 @@ export class StripeConnectService {
       }
     } else {
       const viewed = await this.stripe.describeAccount(account.stripe_account_id);
-      if (viewed.platformCollectsLosses) {
+      if (viewed.replace) {
         const user = await this.prisma.user.findUnique({
           where: { id: userId },
           select: { email: true },
@@ -103,7 +103,7 @@ export class StripeConnectService {
           userId,
           email: user?.email ?? null,
         });
-        console.error(`Compte Connect ${account.stripe_account_id} remplacé : la plateforme en assumait les pertes`);
+        console.error(`Compte Connect ${account.stripe_account_id} remplacé : ancien compte v1 ou mal configuré`);
         account = await this.prisma.stripeConnectAccount.update({
           where: { user_id: userId },
           data: created,

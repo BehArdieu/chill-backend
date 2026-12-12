@@ -140,7 +140,7 @@ function redactStripeText(value: string): string {
     .replace(/\b(?:sk|pk|rk|whsec)_[A-Za-z0-9_]+/g, '[secret]')
     .replace(/[\r\n]+/g, ' ')
     .trim();
-  return redacted.slice(0, 300);
+  return redacted.slice(0, 4000);
 }
 
 function mentionsPublishableKey(message: string): boolean {
