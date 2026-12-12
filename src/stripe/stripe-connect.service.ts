@@ -22,12 +22,31 @@ export class StripeConnectService {
     const account = await this.prisma.stripeConnectAccount.findUnique({
       where: { user_id: userId },
       select: {
+        stripe_account_id: true,
         charges_enabled: true,
         payouts_enabled: true,
         details_submitted: true,
       },
     });
-    return toConnectStatus(account);
+    if (!account) {
+      return toConnectStatus(null);
+    }
+
+    try {
+      const refreshed = await this.stripe.retrieveAccount(account.stripe_account_id);
+      await this.prisma.stripeConnectAccount.update({
+        where: { user_id: userId },
+        data: {
+          charges_enabled: refreshed.charges_enabled,
+          payouts_enabled: refreshed.payouts_enabled,
+          details_submitted: refreshed.details_submitted,
+        },
+      });
+      return toConnectStatus(refreshed);
+    } catch {
+      console.error('Statut Connect non rafraîchi, réponse depuis la base');
+      return toConnectStatus(account);
+    }
   }
 
   async chargesEnabled(userId: string): Promise<boolean> {
