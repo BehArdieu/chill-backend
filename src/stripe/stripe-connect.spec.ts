@@ -244,6 +244,9 @@ describe('onboarding Connect', () => {
           return row;
         },
       },
+      user: {
+        findUnique: async () => ({ email: 'lea@chill.app' }),
+      },
     };
     const service = new StripeConnectService(
       prisma as unknown as PrismaService,
@@ -390,6 +393,9 @@ describe('client Stripe', () => {
       return {
         v2: {
           core: {
+            accountTokens: {
+              create: async () => ({ id: 'accttok_probe' }),
+            },
             accounts: {
               create: async () => ({ id: 'acct_probe' }),
             },
@@ -403,7 +409,7 @@ describe('client Stripe', () => {
     const api = new ProbeApi(config({ STRIPE_SECRET_KEY: '   ' }));
     expect(api.isConfigured()).toBe(false);
     expect(api.builds).toBe(0);
-    await expect(api.createExpressAccount({ userId: 'user' })).rejects.toMatchObject({
+    await expect(api.createExpressAccount({ userId: 'user', email: null })).rejects.toMatchObject({
       response: { message: 'Stripe non configuré' },
     });
     expect(api.builds).toBe(0);
@@ -411,7 +417,7 @@ describe('client Stripe', () => {
 
   it('refuse une clé publique sans appeler Stripe', async () => {
     const api = new ProbeApi(config({ STRIPE_SECRET_KEY: 'pk_test_unit' }));
-    await expect(api.createExpressAccount({ userId: 'user' })).rejects.toMatchObject({
+    await expect(api.createExpressAccount({ userId: 'user', email: null })).rejects.toMatchObject({
       response: {
         success: false,
         code: 'stripe_invalid_key',
@@ -421,7 +427,9 @@ describe('client Stripe', () => {
     expect(api.builds).toBe(0);
   });
 
-  it('crée un compte v2 recipient et merchant, pertes chez Stripe', async () => {
+  it('crée le token avec la clé publique, puis le compte sans contact_email', async () => {
+    let tokenParams: Record<string, unknown> | undefined;
+    let tokenOptions: { apiKey?: string } | undefined;
     let params: Record<string, unknown> | undefined;
     let linkParams: Record<string, unknown> | undefined;
     class CaptureApi extends StripeConnectApi {
@@ -429,6 +437,13 @@ describe('client Stripe', () => {
         return {
           v2: {
             core: {
+              accountTokens: {
+                create: async (input: Record<string, unknown>, options?: { apiKey?: string }) => {
+                  tokenParams = input;
+                  tokenOptions = options;
+                  return { id: 'accttok_probe' };
+                },
+              },
               accounts: {
                 create: async (input: Record<string, unknown>) => {
                   params = input;
@@ -464,14 +479,21 @@ describe('client Stripe', () => {
         } as unknown as Stripe;
       }
     }
-    const api = new CaptureApi(config({ STRIPE_SECRET_KEY: 'sk_test_unit' }));
-    await expect(api.createExpressAccount({ userId: 'user-1' })).resolves.toEqual({
+    const api = new CaptureApi(config({
+      STRIPE_SECRET_KEY: 'sk_test_unit',
+      STRIPE_PUBLISHABLE_KEY: 'pk_test_unit',
+    }));
+    await expect(api.createExpressAccount({ userId: 'user-1', email: 'lea@chill.app' })).resolves.toEqual({
       stripe_account_id: 'acct_probe',
       charges_enabled: false,
       payouts_enabled: false,
       details_submitted: true,
     });
+    expect(tokenParams).toEqual({ contact_email: 'lea@chill.app' });
+    expect(tokenParams).not.toHaveProperty('identity');
+    expect(tokenOptions?.apiKey).toBe('pk_test_unit');
     expect(params).toEqual({
+      account_token: 'accttok_probe',
       dashboard: 'express',
       identity: { country: 'FR' },
       defaults: {
@@ -500,7 +522,6 @@ describe('client Stripe', () => {
     expect(params).not.toHaveProperty('contact_email');
     expect(params).not.toHaveProperty('contact_phone');
     expect(params).not.toHaveProperty('display_name');
-    expect(params).not.toHaveProperty('account_token');
     expect(params).not.toHaveProperty('type');
     expect(params).not.toHaveProperty('controller');
     expect((params?.identity as { country?: string }).country).toBe('FR');
@@ -531,10 +552,43 @@ describe('client Stripe', () => {
     });
   });
 
+  it('refuse sans e-mail et sans clé publique, avant le token', async () => {
+    const api = new ProbeApi(config({
+      STRIPE_SECRET_KEY: 'sk_test_unit',
+      STRIPE_PUBLISHABLE_KEY: 'pk_test_unit',
+    }));
+    await expect(api.createExpressAccount({ userId: 'user', email: '  ' })).rejects.toMatchObject({
+      response: { message: 'Un e-mail est requis pour ouvrir le compte Stripe.' },
+    });
+    expect(api.builds).toBe(1);
+
+    const missingKey = new ProbeApi(config({ STRIPE_SECRET_KEY: 'sk_test_unit' }));
+    await expect(missingKey.createExpressAccount({ userId: 'user', email: 'lea@chill.app' })).rejects.toMatchObject({
+      response: { message: 'Stripe non configuré' },
+    });
+
+    const secretAsPublishable = new ProbeApi(config({
+      STRIPE_SECRET_KEY: 'sk_test_unit',
+      STRIPE_PUBLISHABLE_KEY: 'sk_test_unit',
+    }));
+    await expect(secretAsPublishable.createExpressAccount({
+      userId: 'user',
+      email: 'lea@chill.app',
+    })).rejects.toMatchObject({
+      response: {
+        code: 'stripe_invalid_key',
+        message: 'La création du compte Stripe exige la clé publique (pk_…).',
+      },
+    });
+  });
+
   it('construit le SDK seulement au premier appel', async () => {
-    const api = new ProbeApi(config({ STRIPE_SECRET_KEY: 'sk_test_unit' }));
+    const api = new ProbeApi(config({
+      STRIPE_SECRET_KEY: 'sk_test_unit',
+      STRIPE_PUBLISHABLE_KEY: 'pk_test_unit',
+    }));
     expect(api.builds).toBe(0);
-    await expect(api.createExpressAccount({ userId: 'user' })).resolves.toEqual({
+    await expect(api.createExpressAccount({ userId: 'user', email: 'lea@chill.app' })).resolves.toEqual({
       stripe_account_id: 'acct_probe',
       charges_enabled: false,
       payouts_enabled: false,

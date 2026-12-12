@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe = require('stripe');
-import { rejectPublishableSecret, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
+import { rejectPublishableSecret, stripeContactEmailMissing, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
+import { STRIPE_INVALID_KEY, isPublishableStripeKey } from './stripe-failure';
 import {
   accountMustBeReplaced,
   ConnectSnapshot,
@@ -17,7 +18,7 @@ export type ConnectAccountView = {
 
 export type StripeConnectClient = {
   isConfigured(): boolean;
-  createExpressAccount(input: { userId: string }): Promise<ConnectSnapshot>;
+  createExpressAccount(input: { userId: string; email: string | null }): Promise<ConnectSnapshot>;
   retrieveAccount(accountId: string): Promise<ConnectSnapshot>;
   describeAccount(accountId: string): Promise<ConnectAccountView>;
   createOnboardingLink(input: { accountId: string; returnUrl: string; refreshUrl: string }): Promise<string>;
@@ -33,9 +34,26 @@ export class StripeConnectApi implements StripeConnectClient {
     return Boolean(this.secret());
   }
 
-  async createExpressAccount(input: { userId: string }): Promise<ConnectSnapshot> {
+  async createExpressAccount(input: { userId: string; email: string | null }): Promise<ConnectSnapshot> {
+    const client = this.sdk();
+    const publishableKey = this.publishableKey();
+    const email = input.email?.trim() ?? '';
+    if (!email) {
+      throw stripeContactEmailMissing();
+    }
+    let tokenId: string;
     try {
-      const account = await this.sdk().v2.core.accounts.create({
+      const token = await client.v2.core.accountTokens.create(
+        { contact_email: email },
+        { apiKey: publishableKey },
+      );
+      tokenId = token.id;
+    } catch (error) {
+      throw stripeUnavailable(error, 'createAccountToken');
+    }
+    try {
+      const account = await client.v2.core.accounts.create({
+        account_token: tokenId,
         dashboard: 'express',
         identity: { country: 'FR' },
         defaults: {
@@ -121,6 +139,23 @@ export class StripeConnectApi implements StripeConnectClient {
     } catch (error) {
       throw stripeUnavailable(error, 'createOnboardingLink');
     }
+  }
+
+  private publishableKey(): string {
+    const value = this.config.get<string>('STRIPE_PUBLISHABLE_KEY')?.trim();
+    if (!value) {
+      console.error('Appel Stripe échoué (createAccountToken, local/missing_publishable_key, code=missing_publishable_key)');
+      throw stripeNotConfigured();
+    }
+    if (!isPublishableStripeKey(value)) {
+      console.error('Appel Stripe échoué (createAccountToken, local/publishable_key, code=not_publishable)');
+      throw new ServiceUnavailableException({
+        success: false,
+        code: STRIPE_INVALID_KEY,
+        message: 'La création du compte Stripe exige la clé publique (pk_…).',
+      });
+    }
+    return value;
   }
 
   private secret(): string | undefined {
