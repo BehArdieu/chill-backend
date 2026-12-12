@@ -14,6 +14,12 @@ export type ConnectStatus = {
   details_submitted: boolean;
 };
 
+export function platformCollectsLosses(account: {
+  controller?: { losses?: { payments?: string | null } | null } | null;
+}): boolean {
+  return account.controller?.losses?.payments === 'application';
+}
+
 export function snapshotFromStripeAccount(account: {
   id: string;
   charges_enabled?: boolean;

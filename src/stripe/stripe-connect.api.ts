@@ -2,12 +2,18 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe = require('stripe');
 import { rejectPublishableSecret, stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
-import { ConnectSnapshot, snapshotFromStripeAccount } from './stripe-connect';
+import { ConnectSnapshot, platformCollectsLosses, snapshotFromStripeAccount } from './stripe-connect';
+
+export type ConnectAccountView = {
+  snapshot: ConnectSnapshot;
+  platformCollectsLosses: boolean;
+};
 
 export type StripeConnectClient = {
   isConfigured(): boolean;
   createExpressAccount(input: { userId: string; email: string | null }): Promise<ConnectSnapshot>;
   retrieveAccount(accountId: string): Promise<ConnectSnapshot>;
+  describeAccount(accountId: string): Promise<ConnectAccountView>;
   createOnboardingLink(input: { accountId: string; returnUrl: string; refreshUrl: string }): Promise<string>;
 };
 
@@ -33,7 +39,7 @@ export class StripeConnectApi implements StripeConnectClient {
         controller: {
           stripe_dashboard: { type: 'express' },
           fees: { payer: 'application' },
-          losses: { payments: 'application' },
+          losses: { payments: 'stripe' },
           requirement_collection: 'stripe',
         },
         metadata: { chill_user_id: input.userId },
@@ -45,9 +51,17 @@ export class StripeConnectApi implements StripeConnectClient {
   }
 
   async retrieveAccount(accountId: string): Promise<ConnectSnapshot> {
+    const viewed = await this.describeAccount(accountId);
+    return viewed.snapshot;
+  }
+
+  async describeAccount(accountId: string): Promise<ConnectAccountView> {
     try {
       const account = await this.sdk().accounts.retrieve(accountId);
-      return snapshotFromStripeAccount(account);
+      return {
+        snapshot: snapshotFromStripeAccount(account),
+        platformCollectsLosses: platformCollectsLosses(account),
+      };
     } catch (error) {
       throw stripeUnavailable(error, 'retrieveAccount');
     }

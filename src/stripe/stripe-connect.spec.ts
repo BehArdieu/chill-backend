@@ -12,6 +12,7 @@ import {
   connectAppUrl,
   connectReturnUrls,
   ConnectSnapshot,
+  platformCollectsLosses,
   snapshotFromStripeAccount,
   toConnectStatus,
 } from './stripe-connect';
@@ -43,6 +44,12 @@ describe('contrat Connect', () => {
       'payouts_enabled',
       'stripe_account_id',
     ]);
+  });
+
+  it('repère un compte dont la plateforme assume les pertes', () => {
+    expect(platformCollectsLosses({ controller: { losses: { payments: 'application' } } })).toBe(true);
+    expect(platformCollectsLosses({ controller: { losses: { payments: 'stripe' } } })).toBe(false);
+    expect(platformCollectsLosses({})).toBe(false);
   });
 
   it('décrit un créateur sans compte', () => {
@@ -96,6 +103,7 @@ describe('onboarding Connect', () => {
     configured?: boolean;
     env?: Record<string, string | undefined>;
     retrieveError?: unknown;
+    platformCollectsLosses?: boolean;
   }) {
     const rows = new Map<string, ConnectSnapshot & { user_id: string }>();
     const calls = { create: 0, retrieve: 0, link: 0 };
@@ -112,15 +120,22 @@ describe('onboarding Connect', () => {
         };
       },
       retrieveAccount: async (accountId: string) => {
+        const viewed = await stripe.describeAccount(accountId);
+        return viewed.snapshot;
+      },
+      describeAccount: async (accountId: string) => {
         calls.retrieve += 1;
         if (options?.retrieveError) {
           throw options.retrieveError;
         }
         return {
-          stripe_account_id: accountId,
-          charges_enabled: true,
-          payouts_enabled: true,
-          details_submitted: true,
+          snapshot: {
+            stripe_account_id: accountId,
+            charges_enabled: true,
+            payouts_enabled: true,
+            details_submitted: true,
+          },
+          platformCollectsLosses: options?.platformCollectsLosses === true,
         };
       },
       createOnboardingLink: async (input: { accountId: string; returnUrl: string; refreshUrl: string }) => {
@@ -258,6 +273,29 @@ describe('onboarding Connect', () => {
     });
     await expect(service.chargesEnabled(userId)).resolves.toBe(true);
   });
+
+  it('remplace un compte déjà stocké dont la plateforme assume les pertes', async () => {
+    const { service, rows, calls, getLinkInput } = harness({ platformCollectsLosses: true });
+    rows.set(userId, {
+      user_id: userId,
+      stripe_account_id: 'acct_old',
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: true,
+    });
+
+    await expect(service.onboardingLink(userId)).resolves.toEqual({
+      url: 'https://connect.stripe.com/setup/s/test',
+    });
+    expect(calls.create).toBe(1);
+    expect(calls.retrieve).toBe(1);
+    expect(rows.get(userId)?.stripe_account_id).toBe('acct_new');
+    expect(getLinkInput()).toEqual({
+      accountId: 'acct_new',
+      returnUrl: 'https://api.chill.app/stripe/connect/return',
+      refreshUrl: 'https://api.chill.app/stripe/connect/refresh',
+    });
+  });
 });
 
 describe('client Stripe', () => {
@@ -299,6 +337,45 @@ describe('client Stripe', () => {
       },
     });
     expect(api.builds).toBe(0);
+  });
+
+  it('demande à Stripe d’assumer les pertes, sans type express', async () => {
+    let params: Record<string, unknown> | undefined;
+    class CaptureApi extends StripeConnectApi {
+      protected createClient(): Stripe {
+        return {
+          accounts: {
+            create: async (input: Record<string, unknown>) => {
+              params = input;
+              return {
+                id: 'acct_probe',
+                charges_enabled: false,
+                payouts_enabled: false,
+                details_submitted: false,
+              };
+            },
+          },
+        } as unknown as Stripe;
+      }
+    }
+    const api = new CaptureApi(config({ STRIPE_SECRET_KEY: 'sk_test_unit' }));
+    await api.createExpressAccount({ userId: 'user-1', email: 'lea@chill.app' });
+    expect(params).toEqual({
+      country: 'FR',
+      email: 'lea@chill.app',
+      capabilities: {
+        card_payments: { requested: true },
+        transfers: { requested: true },
+      },
+      controller: {
+        stripe_dashboard: { type: 'express' },
+        fees: { payer: 'application' },
+        losses: { payments: 'stripe' },
+        requirement_collection: 'stripe',
+      },
+      metadata: { chill_user_id: 'user-1' },
+    });
+    expect(params).not.toHaveProperty('type');
   });
 
   it('construit le SDK seulement au premier appel', async () => {
