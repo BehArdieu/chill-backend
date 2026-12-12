@@ -26,6 +26,20 @@ export function canEnrollParticipant(
   return joinConflict(false, participantsCount, maxParticipants) !== 'full';
 }
 
+export function webhookSigningSecrets(env: {
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_CONNECT_WEBHOOK_SECRET?: string;
+}): string[] {
+  const secrets: string[] = [];
+  for (const value of [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_CONNECT_WEBHOOK_SECRET]) {
+    const secret = value?.trim();
+    if (secret && !secrets.includes(secret)) {
+      secrets.push(secret);
+    }
+  }
+  return secrets;
+}
+
 export function stringField(source: unknown, key: string): string | null {
   if (!source || typeof source !== 'object') {
     return null;

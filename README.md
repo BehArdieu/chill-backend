@@ -162,6 +162,13 @@ JWT_EXPIRES_IN="7d"
 PORT=3000
 NODE_ENV="development"
 
+# Stripe — POST /stripe/webhook
+# STRIPE_WEBHOOK_SECRET : endpoint « Votre compte » (paiements, remboursements)
+# STRIPE_CONNECT_WEBHOOK_SECRET : optionnel, endpoint « Comptes connectés » (account.updated)
+# Les deux secrets sont essayés. Au moins un est requis, sinon 503.
+STRIPE_WEBHOOK_SECRET="whsec_..."
+STRIPE_CONNECT_WEBHOOK_SECRET="whsec_..."
+
 # CORS
 CORS_ORIGIN="http://localhost:19000"
 ```

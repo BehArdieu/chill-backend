@@ -17,6 +17,7 @@ import {
   paymentIntentIdOf,
   refundIdOf,
   stringField,
+  webhookSigningSecrets,
 } from './stripe-webhook';
 
 const VERIFY_ONLY_KEY = 'sk_webhook_verify_only';
@@ -53,21 +54,18 @@ export class StripeWebhookService {
   ) {}
 
   async receive(raw: Buffer | undefined, signature: string | undefined): Promise<void> {
-    const secret = this.config.get<string>('STRIPE_WEBHOOK_SECRET')?.trim();
-    if (!secret) {
+    const secrets = webhookSigningSecrets({
+      STRIPE_WEBHOOK_SECRET: this.config.get<string>('STRIPE_WEBHOOK_SECRET'),
+      STRIPE_CONNECT_WEBHOOK_SECRET: this.config.get<string>('STRIPE_CONNECT_WEBHOOK_SECRET'),
+    });
+    if (secrets.length === 0) {
       throw stripeNotConfigured();
     }
     if (!raw?.length || !signature?.trim()) {
       throw invalidSignature();
     }
 
-    let event: Stripe.Event;
-    try {
-      event = this.client().webhooks.constructEvent(raw, signature, secret);
-    } catch {
-      console.error('Signature Stripe invalide');
-      throw invalidSignature();
-    }
+    const event = this.verifiedEvent(raw, signature, secrets);
 
     try {
       await this.prisma.stripeEvent.create({
@@ -90,6 +88,19 @@ export class StripeWebhookService {
       console.error(`Webhook Stripe non traité (${event.type})`);
       throw new InternalServerErrorException('Traitement du webhook Stripe impossible');
     }
+  }
+
+  private verifiedEvent(raw: Buffer, signature: string, secrets: string[]): Stripe.Event {
+    const client = this.client();
+    for (const secret of secrets) {
+      try {
+        return client.webhooks.constructEvent(raw, signature, secret);
+      } catch {
+        // L'autre endpoint Stripe (compte plateforme ou comptes connectés) a son propre secret.
+      }
+    }
+    console.error('Signature Stripe invalide');
+    throw invalidSignature();
   }
 
   private client(): Stripe {

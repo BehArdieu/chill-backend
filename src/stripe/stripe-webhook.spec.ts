@@ -4,7 +4,7 @@ import Stripe = require('stripe');
 import { PrismaService } from '../common/prisma/prisma.service';
 import { sendExpoPush } from '../notifications/expo-push';
 import { StripeWebhookService } from './stripe-webhook.service';
-import { canEnrollParticipant, paidEnrollmentNotices } from './stripe-webhook';
+import { canEnrollParticipant, paidEnrollmentNotices, webhookSigningSecrets } from './stripe-webhook';
 
 jest.mock('../notifications/expo-push', () => {
   const actual = jest.requireActual('../notifications/expo-push');
@@ -15,6 +15,7 @@ jest.mock('../notifications/expo-push', () => {
 });
 
 const SECRET = 'whsec_unit_test_only';
+const CONNECT_SECRET = 'whsec_connect_unit_test_only';
 
 type Calls = {
   events: string[];
@@ -103,7 +104,7 @@ function memory(options: {
   return { prisma: prisma as unknown as PrismaService, calls };
 }
 
-function signed(type: string, object: Record<string, unknown>, id = 'evt_unit') {
+function signed(type: string, object: Record<string, unknown>, id = 'evt_unit', secret = SECRET) {
   const stripe = new Stripe('sk_webhook_verify_only');
   const payload = JSON.stringify({
     id,
@@ -111,7 +112,7 @@ function signed(type: string, object: Record<string, unknown>, id = 'evt_unit') 
     type,
     data: { object },
   });
-  const header = stripe.webhooks.generateTestHeaderString({ payload, secret: SECRET });
+  const header = stripe.webhooks.generateTestHeaderString({ payload, secret });
   return { raw: Buffer.from(payload), header };
 }
 
@@ -237,6 +238,75 @@ describe('webhook Stripe', () => {
     expect(calls.deletes).toEqual([{ event_id: 'event-1', user_id: 'user-1' }]);
   });
 
+  it('accepte account.updated signé par le secret des comptes connectés', async () => {
+    const { prisma, calls } = memory();
+    const service = new StripeWebhookService(config({
+      STRIPE_WEBHOOK_SECRET: SECRET,
+      STRIPE_CONNECT_WEBHOOK_SECRET: CONNECT_SECRET,
+    }), prisma);
+    const event = signed('account.updated', {
+      id: 'acct_1',
+      object: 'account',
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    }, 'evt_connect', CONNECT_SECRET);
+    await service.receive(event.raw, event.header);
+    expect(calls.connects).toEqual([{
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    }]);
+  });
+
+  it('accepte encore le secret plateforme quand le secret Connect est aussi défini', async () => {
+    const { prisma, calls } = memory();
+    const service = new StripeWebhookService(config({
+      STRIPE_WEBHOOK_SECRET: SECRET,
+      STRIPE_CONNECT_WEBHOOK_SECRET: CONNECT_SECRET,
+    }), prisma);
+    const event = signed('payment_intent.payment_failed', {
+      id: 'pi_1',
+      object: 'payment_intent',
+    }, 'evt_platform');
+    await service.receive(event.raw, event.header);
+    expect(calls.events).toEqual(['evt_platform']);
+  });
+
+  it('refuse le secret Connect s’il n’est pas configuré', async () => {
+    const { prisma, calls } = memory();
+    const service = new StripeWebhookService(config({ STRIPE_WEBHOOK_SECRET: SECRET }), prisma);
+    const event = signed('account.updated', {
+      id: 'acct_1',
+      object: 'account',
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    }, 'evt_foreign', CONNECT_SECRET);
+    await expect(service.receive(event.raw, event.header)).rejects.toBeInstanceOf(BadRequestException);
+    expect(calls.events).toEqual([]);
+  });
+
+  it('accepte le webhook avec seulement le secret Connect', async () => {
+    const { prisma, calls } = memory();
+    const service = new StripeWebhookService(config({
+      STRIPE_CONNECT_WEBHOOK_SECRET: `  ${CONNECT_SECRET}  `,
+    }), prisma);
+    const event = signed('account.updated', {
+      id: 'acct_1',
+      object: 'account',
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: true,
+    }, 'evt_connect_only', CONNECT_SECRET);
+    await service.receive(event.raw, event.header);
+    expect(calls.connects).toEqual([{
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: true,
+    }]);
+  });
+
   it('met à jour les drapeaux Connect sans stocker le KYC', async () => {
     const { prisma, calls } = memory();
     const service = new StripeWebhookService(config({ STRIPE_WEBHOOK_SECRET: SECRET }), prisma);
@@ -268,6 +338,20 @@ describe('webhook Stripe', () => {
     await expect(service.receive(event.raw, event.header)).resolves.toBeUndefined();
     expect(calls.notices).toHaveLength(2);
     expect(calls.deletedEvents).toEqual([]);
+  });
+});
+
+describe('secrets de signature', () => {
+  it('garde le secret plateforme en premier et ignore le doublon ou le vide', () => {
+    expect(webhookSigningSecrets({
+      STRIPE_WEBHOOK_SECRET: ` ${SECRET} `,
+      STRIPE_CONNECT_WEBHOOK_SECRET: SECRET,
+    })).toEqual([SECRET]);
+    expect(webhookSigningSecrets({
+      STRIPE_WEBHOOK_SECRET: SECRET,
+      STRIPE_CONNECT_WEBHOOK_SECRET: ` ${CONNECT_SECRET} `,
+    })).toEqual([SECRET, CONNECT_SECRET]);
+    expect(webhookSigningSecrets({})).toEqual([]);
   });
 });
 
