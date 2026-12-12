@@ -17,7 +17,7 @@ export type ConnectAccountView = {
 
 export type StripeConnectClient = {
   isConfigured(): boolean;
-  createExpressAccount(input: { userId: string; email: string | null }): Promise<ConnectSnapshot>;
+  createExpressAccount(input: { userId: string }): Promise<ConnectSnapshot>;
   retrieveAccount(accountId: string): Promise<ConnectSnapshot>;
   describeAccount(accountId: string): Promise<ConnectAccountView>;
   createOnboardingLink(input: { accountId: string; returnUrl: string; refreshUrl: string }): Promise<string>;
@@ -33,10 +33,9 @@ export class StripeConnectApi implements StripeConnectClient {
     return Boolean(this.secret());
   }
 
-  async createExpressAccount(input: { userId: string; email: string | null }): Promise<ConnectSnapshot> {
+  async createExpressAccount(input: { userId: string }): Promise<ConnectSnapshot> {
     try {
       const account = await this.sdk().v2.core.accounts.create({
-        contact_email: input.email ?? undefined,
         dashboard: 'express',
         identity: { country: 'FR' },
         defaults: {
