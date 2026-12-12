@@ -84,11 +84,63 @@ function stringField(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+export function formatStripeFailureLog(operation: string, error: unknown): string {
+  const failure = classifyStripeFailure(error);
+  const detail = publicStripeErrorDetail(error);
+  return `Appel Stripe échoué (${safeToken(operation)}, ${failure.logType}, code=${failure.logCode}, param=${detail.param}, request=${detail.requestId}): ${detail.message}`;
+}
+
+export function publicStripeErrorDetail(error: unknown): { message: string; param: string; requestId: string } {
+  if (!error || typeof error !== 'object') {
+    return { message: '(sans message)', param: 'none', requestId: 'none' };
+  }
+  const record = error as { message?: unknown; param?: unknown; requestId?: unknown };
+  const message = redactStripeText(typeof record.message === 'string' ? record.message : '');
+  const param = typeof record.param === 'string' ? record.param : '';
+  const requestId = typeof record.requestId === 'string' ? record.requestId : '';
+  return {
+    message: message || '(sans message)',
+    param: safeParam(param),
+    requestId: safeRequestId(requestId),
+  };
+}
+
 function safeToken(value: string): string {
   if (/^[A-Za-z0-9_]+$/.test(value) && value.length <= 80) {
     return value;
   }
   return 'unsafe';
+}
+
+function safeParam(value: string): string {
+  if (!value) {
+    return 'none';
+  }
+  if (/(?:sk|pk|rk|whsec)_/i.test(value)) {
+    return 'unsafe';
+  }
+  if (/^[A-Za-z0-9_.[\]-]+$/.test(value) && value.length <= 120) {
+    return value;
+  }
+  return 'unsafe';
+}
+
+function safeRequestId(value: string): string {
+  if (!value) {
+    return 'none';
+  }
+  if (/^req_[A-Za-z0-9]+$/.test(value) && value.length <= 80) {
+    return value;
+  }
+  return 'unsafe';
+}
+
+function redactStripeText(value: string): string {
+  const redacted = value
+    .replace(/\b(?:sk|pk|rk|whsec)_[A-Za-z0-9_]+/g, '[secret]')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+  return redacted.slice(0, 300);
 }
 
 function mentionsPublishableKey(message: string): boolean {

@@ -1,6 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { stripeNotConfigured, stripeUnavailable } from './stripe-connect.errors';
-import { classifyStripeFailure } from './stripe-failure';
+import { classifyStripeFailure, formatStripeFailureLog } from './stripe-failure';
 
 const LEAKED_KEY = 'sk_test_supersecretvalue';
 
@@ -18,7 +18,9 @@ describe('échec d’un appel Stripe', () => {
       type: 'StripeAuthenticationError',
       rawType: 'authentication_error',
       message: `Invalid API Key provided: ${LEAKED_KEY}`,
-    });
+      param: 'api_key',
+      requestId: 'req_authunit',
+    }, 'retrieveAccount');
 
     expect(error).toBeInstanceOf(ServiceUnavailableException);
     expect(error.getStatus()).toBe(503);
@@ -27,7 +29,9 @@ describe('échec d’un appel Stripe', () => {
       code: 'stripe_invalid_key',
       message: 'La clé secrète Stripe est invalide.',
     });
-    expect(logs.join('\n')).toContain('StripeAuthenticationError/authentication_error');
+    expect(logs.join('\n')).toContain('retrieveAccount, StripeAuthenticationError/authentication_error');
+    expect(logs.join('\n')).toContain('param=api_key, request=req_authunit');
+    expect(logs.join('\n')).toContain('Invalid API Key provided: [secret]');
     expect(logs.join('\n')).not.toContain(LEAKED_KEY);
   });
 
@@ -72,7 +76,37 @@ describe('échec d’un appel Stripe', () => {
       message: 'Stripe n’a pas pu traiter l’appel.',
     });
     expect(logs.join('\n')).toContain('code=api_error');
+    expect(logs.join('\n')).toContain('[secret]');
     expect(logs.join('\n')).not.toContain(LEAKED_KEY);
+  });
+
+  it('journalise le message, le paramètre et la requête sans secret', () => {
+    const line = formatStripeFailureLog('retrieveAccount', {
+      type: 'StripeInvalidRequestError',
+      rawType: 'invalid_request_error',
+      message: `Compte refusé\nclé ${LEAKED_KEY} et whsec_webhooksecret`,
+      param: 'transfer_data[destination]',
+      requestId: 'req_unitrequest',
+    });
+    expect(line).toBe(
+      'Appel Stripe échoué (retrieveAccount, StripeInvalidRequestError/invalid_request_error, code=none, param=transfer_data[destination], request=req_unitrequest): Compte refusé clé [secret] et [secret]',
+    );
+    expect(line).not.toContain(LEAKED_KEY);
+    expect(line).not.toContain('whsec_webhooksecret');
+  });
+
+  it('masque un paramètre ou une requête illisibles', () => {
+    const line = formatStripeFailureLog('createOnboardingLink', {
+      type: 'StripeInvalidRequestError',
+      rawType: 'invalid_request_error',
+      message: '',
+      param: 'controller secret sk_live_abc',
+      requestId: 'not-a-request',
+    });
+    expect(line).toContain('createOnboardingLink');
+    expect(line).toContain('param=unsafe, request=unsafe');
+    expect(line).toContain('(sans message)');
+    expect(line).not.toContain('sk_live_abc');
   });
 
   it('relance une erreur HTTP déjà classée', () => {
