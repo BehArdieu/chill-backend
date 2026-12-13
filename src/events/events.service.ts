@@ -15,6 +15,7 @@ import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import { TicketRefundService } from './ticket-refund.service';
+import { blockedUserIds } from '../moderation/blocks';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -106,6 +107,11 @@ export class EventsService {
       is_public: true,
     };
 
+    const blocked = await blockedUserIds(this.prisma, userId);
+    if (blocked.length > 0) {
+      where.created_by = { notIn: blocked };
+    }
+
     if (listedPassions) {
       where.passion = { in: listedPassions };
     }
@@ -158,6 +164,11 @@ export class EventsService {
       Prisma.sql`e."location" IS NOT NULL`,
       Prisma.sql`ST_DWithin(e."location"::geography, ${point}, ${nearby.radiusKm * 1000})`,
     ];
+
+    const blocked = await blockedUserIds(this.prisma, userId);
+    if (blocked.length > 0) {
+      where.push(Prisma.sql`e."created_by"::text NOT IN (${Prisma.join(blocked)})`);
+    }
 
     if (communityId) {
       where.push(Prisma.sql`e."community_id"::text = ${communityId}`);

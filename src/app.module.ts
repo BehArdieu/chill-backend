@@ -10,6 +10,7 @@ import { EventsModule } from './events/events.module';
 import { PostsModule } from './posts/posts.module';
 import { MessagesModule } from './messages/messages.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ModerationModule } from './moderation/moderation.module';
 
 @Module({
   controllers: [AppController],
@@ -37,6 +38,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     PostsModule,
     MessagesModule,
     NotificationsModule,
+    ModerationModule,
   ],
 })
 export class AppModule {}
