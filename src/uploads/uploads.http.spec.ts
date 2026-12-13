@@ -135,6 +135,30 @@ describe('POST /uploads/event-image', () => {
     expect(ctx.put).not.toHaveBeenCalled();
   });
 
+  it('répond 400 « Unexpected field » quand le champ multipart ne s’appelle pas file', async () => {
+    const ctx = await appWith({ configured: true });
+    app = ctx.app;
+    const res = await request(app.getHttpServer())
+      .post('/uploads/event-image')
+      .attach('image', png, { filename: 'x.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Unexpected field');
+    expect(ctx.put).not.toHaveBeenCalled();
+  });
+
+  it('répond 400 quand le Content-Type multipart n’a pas de boundary', async () => {
+    const ctx = await appWith({ configured: true });
+    app = ctx.app;
+    const res = await request(app.getHttpServer())
+      .post('/uploads/event-image')
+      .set('Content-Type', 'multipart/form-data')
+      .send(png);
+
+    expect(res.status).toBe(400);
+    expect(ctx.put).not.toHaveBeenCalled();
+  });
+
   it('répond 503 storage_not_configured sans variables S3', async () => {
     const ctx = await appWith({ configured: false });
     app = ctx.app;
