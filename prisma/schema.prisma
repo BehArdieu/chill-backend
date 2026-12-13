@@ -124,6 +124,10 @@ model Event {
   price_cents      Int       @default(0)
   /// Devise ISO. EUR tant que le paiement n’accepte qu’une devise.
   currency         String    @default("EUR")
+  /// URL https publique de la photo de l’évènement (stockage S3-compatible).
+  image_url        String?
+  /// URL https publique d’une vidéo optionnelle.
+  video_url        String?
   is_public        Boolean   @default(true)
   is_active        Boolean   @default(true)
   created_by       String

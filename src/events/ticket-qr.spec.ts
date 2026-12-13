@@ -139,6 +139,7 @@ describe('contrôle d’un billet', () => {
       status: 'pending',
       amount_cents: 1500,
       currency: 'EUR',
+      event: { image_url: null, video_url: null },
     });
   });
 

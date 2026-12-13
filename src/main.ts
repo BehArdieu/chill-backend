@@ -65,6 +65,7 @@ async function bootstrap() {
     .addTag('posts', 'Publications')
     .addTag('messages', 'Messages')
     .addTag('notifications', 'Notifications')
+    .addTag('uploads', 'Envoi de fichiers')
     .addTag('health', 'Santé');
 
   const publicApiUrl = process.env.PUBLIC_API_URL?.replace(/\/$/, '');

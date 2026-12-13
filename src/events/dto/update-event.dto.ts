@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsString, Max, Min, MinLength, ValidateIf } from 'class-validator';
 import { EVENT_CURRENCY, MAX_EVENT_PRICE_CENTS } from '../event-price';
+import { NullableHttpsUrl } from '../event-media';
 
 export class UpdateEventDto {
   @ApiPropertyOptional({
@@ -52,4 +53,22 @@ export class UpdateEventDto {
   @IsString({ message: 'currency doit être une chaîne' })
   @IsIn([EVENT_CURRENCY], { message: 'currency doit être EUR' })
   currency?: string;
+
+  @ApiPropertyOptional({
+    example: 'https://cdn.example.com/events/abc/photo.jpg',
+    description: 'Nouvelle photo (URL https). null supprime la photo.',
+    nullable: true,
+    type: String,
+  })
+  @NullableHttpsUrl('image_url')
+  image_url?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'https://cdn.example.com/events/abc/teaser.mp4',
+    description: 'Nouvelle vidéo (URL https). null supprime la vidéo.',
+    nullable: true,
+    type: String,
+  })
+  @NullableHttpsUrl('video_url')
+  video_url?: string | null;
 }

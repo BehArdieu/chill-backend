@@ -49,4 +49,21 @@ describe('UpdateEventDto', () => {
     expect(zero.length).toBeGreaterThan(0);
     expect(fraction.length).toBeGreaterThan(0);
   });
+
+  it('accepte une image https, null pour la retirer, et rien pour la laisser', async () => {
+    const set = dto({ image_url: 'https://cdn.example.com/events/a/photo.webp' });
+    const clear = dto({ image_url: null, video_url: null });
+
+    expect(await validate(set)).toHaveLength(0);
+    expect(await validate(clear)).toHaveLength(0);
+    expect(clear.image_url).toBeNull();
+    expect(dto({}).image_url).toBeUndefined();
+  });
+
+  it('rejette un média non https', async () => {
+    for (const bad of ['http://cdn.example.com/a.jpg', 'data:image/png;base64,AAAA', 'not a url', '', 7]) {
+      expect((await validate(dto({ image_url: bad }))).length).toBeGreaterThan(0);
+      expect((await validate(dto({ video_url: bad }))).length).toBeGreaterThan(0);
+    }
+  });
 });

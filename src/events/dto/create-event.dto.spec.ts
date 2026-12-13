@@ -65,4 +65,24 @@ describe('CreateEventDto', () => {
     expect(zero.length).toBeGreaterThan(0);
     expect(negative.length).toBeGreaterThan(0);
   });
+
+  it('accepte image_url et video_url en https, ou aucun média', async () => {
+    const media = dto({
+      image_url: ' https://cdn.example.com/events/a/photo.jpg ',
+      video_url: 'https://cdn.example.com/events/a/teaser.mp4',
+    });
+
+    expect(await validate(media)).toHaveLength(0);
+    expect(media.image_url).toBe('https://cdn.example.com/events/a/photo.jpg');
+    expect(await validate(dto({}))).toHaveLength(0);
+  });
+
+  it('rejette un média qui n’est pas une URL https', async () => {
+    for (const bad of ['http://cdn.example.com/a.jpg', 'ftp://cdn.example.com/a.jpg', 'javascript:alert(1)', 'photo.jpg', '', 42]) {
+      expect((await validate(dto({ image_url: bad }))).length).toBeGreaterThan(0);
+      expect((await validate(dto({ video_url: bad }))).length).toBeGreaterThan(0);
+    }
+    const tooLong = `https://cdn.example.com/${'a'.repeat(2100)}.jpg`;
+    expect((await validate(dto({ image_url: tooLong }))).length).toBeGreaterThan(0);
+  });
 });

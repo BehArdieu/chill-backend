@@ -11,6 +11,7 @@ import { PostsModule } from './posts/posts.module';
 import { MessagesModule } from './messages/messages.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ModerationModule } from './moderation/moderation.module';
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   controllers: [AppController],
@@ -39,6 +40,7 @@ import { ModerationModule } from './moderation/moderation.module';
     MessagesModule,
     NotificationsModule,
     ModerationModule,
+    UploadsModule,
   ],
 })
 export class AppModule {}
