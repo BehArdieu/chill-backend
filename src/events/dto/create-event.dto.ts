@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { IsString, IsOptional, IsBoolean, IsDateString, IsIn, IsInt, Max, Min, MinLength } from 'class-validator';
 import { PASSION_SLUGS } from '../../common/passion-slugs';
 import { EVENT_CURRENCY, MAX_EVENT_PRICE_CENTS } from '../event-price';
+import { OptionalHttpsUrl } from '../event-media';
 
 export class CreateEventDto {
   @ApiProperty({ example: 'Exposition Art Contemporain', description: 'Titre de l\'événement' })
@@ -95,6 +96,22 @@ export class CreateEventDto {
   @IsString({ message: 'currency doit être une chaîne' })
   @IsIn([EVENT_CURRENCY], { message: 'currency doit être EUR' })
   currency?: string;
+
+  @ApiProperty({
+    example: 'https://cdn.example.com/events/abc/photo.jpg',
+    description: 'URL https de la photo, typiquement renvoyée par POST /uploads/event-image',
+    required: false,
+  })
+  @OptionalHttpsUrl('image_url')
+  image_url?: string;
+
+  @ApiProperty({
+    example: 'https://cdn.example.com/events/abc/teaser.mp4',
+    description: 'URL https d\'une vidéo',
+    required: false,
+  })
+  @OptionalHttpsUrl('video_url')
+  video_url?: string;
 
   @ApiProperty({ 
     example: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 

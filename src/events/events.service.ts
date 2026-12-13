@@ -36,6 +36,8 @@ const eventListSelect = {
   max_participants: true,
   price_cents: true,
   currency: true,
+  image_url: true,
+  video_url: true,
   is_public: true,
   is_active: true,
   created_by: true,
@@ -203,6 +205,8 @@ export class EventsService {
         e."max_participants" AS max_participants,
         e."price_cents" AS price_cents,
         e."currency" AS currency,
+        e."image_url" AS image_url,
+        e."video_url" AS video_url,
         e."is_public" AS is_public,
         e."is_active" AS is_active,
         e."created_by"::text AS created_by,
@@ -246,6 +250,8 @@ export class EventsService {
         max_participants: row.max_participants,
         price_cents: row.price_cents,
         currency: row.currency,
+        image_url: row.image_url ?? null,
+        video_url: row.video_url ?? null,
         is_public: row.is_public,
         is_active: row.is_active,
         created_by: row.created_by,
@@ -290,6 +296,8 @@ export class EventsService {
         max_participants: true,
         price_cents: true,
         currency: true,
+        image_url: true,
+        video_url: true,
         is_public: true,
         is_active: true,
         created_by: true,
@@ -353,8 +361,10 @@ export class EventsService {
       && dto.max_participants === undefined
       && dto.price_cents === undefined
       && dto.currency === undefined
+      && dto.image_url === undefined
+      && dto.video_url === undefined
     ) {
-      throw new BadRequestException('Au moins un champ parmi start_date, address, max_participants, price_cents et currency');
+      throw new BadRequestException('Au moins un champ parmi start_date, address, max_participants, price_cents, currency, image_url et video_url');
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -412,6 +422,8 @@ export class EventsService {
           ...(dto.max_participants !== undefined ? { max_participants: dto.max_participants } : {}),
           ...(dto.price_cents !== undefined ? { price_cents: dto.price_cents } : {}),
           ...(dto.currency !== undefined ? { currency: dto.currency } : {}),
+          ...(dto.image_url !== undefined ? { image_url: dto.image_url } : {}),
+          ...(dto.video_url !== undefined ? { video_url: dto.video_url } : {}),
         },
         select: { id: true },
       });
@@ -432,6 +444,8 @@ export class EventsService {
       max_participants,
       price_cents = 0,
       currency = EVENT_CURRENCY,
+      image_url,
+      video_url,
       community_id,
       is_public = true,
     } = createEventDto;
@@ -452,6 +466,8 @@ export class EventsService {
         max_participants,
         price_cents,
         currency,
+        image_url: image_url ?? null,
+        video_url: video_url ?? null,
         is_public,
         created_by: userId,
         community_id,
@@ -468,6 +484,8 @@ export class EventsService {
         max_participants: true,
         price_cents: true,
         currency: true,
+        image_url: true,
+        video_url: true,
         is_public: true,
         is_active: true,
         created_by: true,

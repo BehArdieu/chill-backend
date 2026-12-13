@@ -96,6 +96,10 @@ npm run test:cov        # Couverture de tests
 - `POST /events/:id/join` - Participer à un événement
 - `DELETE /events/:id/leave` - Ne plus participer
 - `GET /events/:id/participants` - Participants d'un événement
+- `PATCH /events/:id` - Modifier un événement (créateur), dont `image_url` / `video_url` (https, `null` pour retirer)
+
+### Uploads
+- `POST /uploads/event-image` - Photo d'événement (auth, multipart `file`, JPEG/PNG/WebP, 5 Mo max). Renvoie `{ data: { url } }` à passer en `image_url`. 503 `storage_not_configured` si les variables `S3_*` manquent.
 
 ### Posts
 - `GET /posts` - Liste des posts

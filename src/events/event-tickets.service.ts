@@ -81,11 +81,13 @@ export class EventTicketsService {
         stripe_refund_id: string | null;
         stripe_payment_intent_id: string | null;
         intent_voided_at: Date | string | null;
+        image_url?: string | null;
+        video_url?: string | null;
       }>
     >`
       SELECT t."id"::text AS id, t."status", t."amount_cents", t."currency",
              t."stripe_refund_id", t."stripe_payment_intent_id", t."intent_voided_at",
-             e."start_date", e."end_date", e."is_active"
+             e."start_date", e."end_date", e."is_active", e."image_url", e."video_url"
       FROM "event_tickets" t
       JOIN "events" e ON e."id" = t."event_id"
       WHERE t."event_id"::text = ${eventId}
@@ -107,6 +109,10 @@ export class EventTicketsService {
       status: ticket.status,
       amount_cents: ticket.amount_cents,
       currency: ticket.currency,
+      event: {
+        image_url: ticket.image_url ?? null,
+        video_url: ticket.video_url ?? null,
+      },
     };
     if (ticket.status !== 'paid') {
       return data;

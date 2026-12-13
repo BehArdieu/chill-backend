@@ -181,6 +181,8 @@ export class UsersService {
       id: true,
       title: true,
       passion: true,
+      image_url: true,
+      video_url: true,
       start_date: true,
       max_participants: true,
       _count: { select: { participants: true } },

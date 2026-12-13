@@ -275,6 +275,7 @@ describe('PaymentIntent d’un billet', () => {
       status: 'pending',
       amount_cents: 1500,
       currency: 'EUR',
+      event: { image_url: null, video_url: null },
     });
     const empty = harness();
     await expect(empty.service.getMine(eventId, userId)).rejects.toBeInstanceOf(NotFoundException);
