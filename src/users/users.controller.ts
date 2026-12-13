@@ -3,6 +3,7 @@ import {
   Get, 
   Put, 
   Patch,
+  Delete,
   Post,
   Param, 
   Body, 
@@ -16,6 +17,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@ne
 import { EventsService } from '../events/events.service';
 import { StripeConnectService } from '../stripe/stripe-connect.service';
 import { UsersService } from './users.service';
+import { AccountDeletionService } from './account-deletion.service';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdatePassionsDto } from './dto/update-passions.dto';
 import { SavePushTokenDto } from './dto/save-push-token.dto';
@@ -28,6 +30,7 @@ export class UsersController {
     private readonly usersService: UsersService,
     private readonly eventsService: EventsService,
     private readonly stripeConnect: StripeConnectService,
+    private readonly accountDeletion: AccountDeletionService,
   ) {}
 
   @Patch('me')
@@ -43,6 +46,24 @@ export class UsersController {
       success: true,
       data: user,
     };
+  }
+
+  @Delete('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Supprimer le compte de l’utilisateur connecté',
+    description:
+      'Annule les événements à venir créés par l’utilisateur (billets payés remboursés), annule les paiements en attente, ' +
+      'supprime ses favoris, messages, notifications et participations, anonymise le profil et supprime le compte Clerk si possible. ' +
+      'Les billets et paiements déjà réglés sont conservés (obligations comptables), rattachés à un profil anonymisé.',
+  })
+  @ApiResponse({ status: 200, description: '{ deleted, cancelled_events, clerk_deleted }' })
+  @ApiResponse({ status: 401, description: 'Non authentifié' })
+  @ApiResponse({ status: 503, description: 'Stripe indisponible : paiement en attente non annulable, réessayer' })
+  async deleteMe(@Request() req) {
+    const data = await this.accountDeletion.deleteAccount(req.user.id);
+    return { success: true, data };
   }
 
   @Post('me/push-token')

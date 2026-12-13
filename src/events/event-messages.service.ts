@@ -3,6 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { sendExpoPush } from '../notifications/expo-push';
 import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import { isEventOrganizer } from './event-capacity';
+import { blockedUserIds } from '../moderation/blocks';
 import { canAccessEventMessages, messagePush, messagePushRecipients, toEventMessage } from './event-message';
 
 const authorSelect = {
@@ -18,8 +19,12 @@ export class EventMessagesService {
 
   async list(eventId: string, userId: string) {
     await this.assertCanAccess(eventId, userId);
+    const blocked = await blockedUserIds(this.prisma, userId);
     const rows = await this.prisma.eventMessage.findMany({
-      where: { event_id: eventId },
+      where: {
+        event_id: eventId,
+        ...(blocked.length > 0 ? { author_id: { notIn: blocked } } : {}),
+      },
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       select: { id: true, body: true, created_at: true, author_id: true },
     });
