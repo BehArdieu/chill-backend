@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ConflictException, ForbiddenException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { CreateEventDto } from './dto/create-event.dto';
@@ -16,6 +16,7 @@ import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import { TicketRefundService } from './ticket-refund.service';
 import { blockedUserIds } from '../moderation/blocks';
+import { ClerkAvatarService, AvatarSubject } from '../users/clerk-avatar.service';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
   return {
@@ -58,11 +59,21 @@ const eventListSelect = {
       first_name: true,
       last_name: true,
       avatar_url: true,
+      clerk_id: true,
     },
   },
   _count: {
     select: { participants: true },
   },
+} as const;
+
+const participantUserSelect = {
+  id: true,
+  username: true,
+  first_name: true,
+  last_name: true,
+  avatar_url: true,
+  clerk_id: true,
 } as const;
 
 @Injectable()
@@ -71,6 +82,7 @@ export class EventsService {
     private prisma: PrismaService,
     private stripeConnect: StripeConnectService,
     private ticketRefunds: TicketRefundService,
+    @Optional() private clerkAvatars?: ClerkAvatarService,
   ) {}
 
   async findAll(
@@ -145,7 +157,9 @@ export class EventsService {
       orderBy: { start_date: 'asc' },
     });
 
-    return this.withFavorites(userId, events.map(withParticipantCount));
+    return this.withOrganizerAvatars(
+      await this.withFavorites(userId, events.map(withParticipantCount)),
+    );
   }
 
   private async findNearby(
@@ -221,6 +235,7 @@ export class EventsService {
         u."first_name" AS creator_first_name,
         u."last_name" AS creator_last_name,
         u."avatar_url" AS creator_avatar_url,
+        u."clerk_id" AS creator_clerk_id,
         (
           SELECT COUNT(*)::int
           FROM "event_participants" p
@@ -236,7 +251,7 @@ export class EventsService {
       OFFSET ${skip}
     `;
 
-    return this.withFavorites(userId, rows.map((row) => {
+    return this.withOrganizerAvatars(await this.withFavorites(userId, rows.map((row) => {
       const participantsCount = Number(row.participants_count);
       const event = {
         id: String(row.id),
@@ -267,18 +282,19 @@ export class EventsService {
           : null,
         created_by_user: row.creator_id
           ? {
-              id: row.creator_id,
-              username: row.creator_username,
-              first_name: row.creator_first_name,
-              last_name: row.creator_last_name,
-              avatar_url: row.creator_avatar_url,
+              id: String(row.creator_id),
+              username: row.creator_username as string,
+              first_name: row.creator_first_name as string,
+              last_name: row.creator_last_name as string,
+              avatar_url: (row.creator_avatar_url as string | null) ?? null,
+              clerk_id: (row.creator_clerk_id as string | null) ?? null,
             }
           : null,
         _count: { participants: participantsCount },
         participants_count: participantsCount,
       };
       return toNearbyEvent(event, row.distance_km as number | string);
-    }));
+    })));
   }
 
   async findOne(id: string, userId?: string) {
@@ -312,13 +328,7 @@ export class EventsService {
           },
         },
         created_by_user: {
-          select: {
-            id: true,
-            username: true,
-            first_name: true,
-            last_name: true,
-            avatar_url: true,
-          },
+          select: participantUserSelect,
         },
         _count: {
           select: { participants: true },
@@ -326,12 +336,7 @@ export class EventsService {
         participants: {
           select: {
             user: {
-              select: {
-                id: true,
-                username: true,
-                first_name: true,
-                last_name: true,
-              },
+              select: participantUserSelect,
             },
           },
           orderBy: { joined_at: 'desc' },
@@ -343,12 +348,20 @@ export class EventsService {
       throw new NotFoundException('Événement non trouvé');
     }
 
-    const [presented] = await this.withFavorites(userId, [withParticipantCount(event)]);
+    const [presentedList, avatars] = await Promise.all([
+      this.withFavorites(userId, [withParticipantCount(event)]),
+      this.avatarMap([
+        event.created_by_user,
+        ...event.participants.map((participant) => participant.user),
+      ]),
+    ]);
+    const presented = presentedList[0];
     return {
-      ...presented,
+      ...this.applyOrganizer(presented, avatars),
       participants: event.participants.map((participant) => ({
         id: participant.user.id,
         name: participantName(participant.user),
+        avatar_url: this.avatarFor(participant.user, avatars),
       })),
       spots_left: spotsLeft(presented.participants_count, event.max_participants),
     };
@@ -500,13 +513,7 @@ export class EventsService {
           },
         },
         created_by_user: {
-          select: {
-            id: true,
-            username: true,
-            first_name: true,
-            last_name: true,
-            avatar_url: true,
-          },
+          select: participantUserSelect,
         },
         _count: {
           select: { participants: true },
@@ -514,7 +521,8 @@ export class EventsService {
       },
     });
 
-    return withParticipantCount(event);
+    const [presented] = await this.withOrganizerAvatars([withParticipantCount(event)]);
+    return presented;
   }
 
   async join(id: string, userId: string, status: string = 'going') {
@@ -753,13 +761,7 @@ export class EventsService {
       where,
       include: {
         user: {
-          select: {
-            id: true,
-            username: true,
-            first_name: true,
-            last_name: true,
-            avatar_url: true,
-          },
+          select: participantUserSelect,
         },
       },
       take: limit,
@@ -767,7 +769,11 @@ export class EventsService {
       orderBy: { joined_at: 'desc' },
     });
 
-    return participants;
+    const avatars = await this.avatarMap(participants.map((participant) => participant.user));
+    return participants.map((participant) => ({
+      ...participant,
+      user: this.presentUser(participant.user, avatars),
+    }));
   }
 
   async listFavorites(userId: string) {
@@ -789,10 +795,10 @@ export class EventsService {
       select: eventListSelect,
     });
 
-    return eventsInFavoriteOrder(
+    return this.withOrganizerAvatars(eventsInFavoriteOrder(
       favorites.map((favorite) => favorite.event_id),
       events.map(withParticipantCount),
-    );
+    ));
   }
 
   async addFavorite(eventId: string, userId: string) {
@@ -822,6 +828,47 @@ export class EventsService {
         AND "event_id"::text = ${eventId}
     `;
     return { event_id: eventId, is_favorite: false };
+  }
+
+  private async avatarMap(users: Array<AvatarSubject | null | undefined>): Promise<Map<string, string | null>> {
+    const present = users.filter((user): user is AvatarSubject => Boolean(user?.id));
+    if (!this.clerkAvatars) {
+      return new Map(present.map((user) => [user.id, user.avatar_url?.trim() || null]));
+    }
+    return this.clerkAvatars.rememberAll(present);
+  }
+
+  private avatarFor(user: AvatarSubject, avatars: Map<string, string | null>): string | null {
+    if (avatars.has(user.id)) {
+      return avatars.get(user.id) ?? null;
+    }
+    return user.avatar_url?.trim() || null;
+  }
+
+  private presentUser<T extends AvatarSubject>(user: T, avatars: Map<string, string | null>): Omit<T, 'clerk_id'> {
+    const { clerk_id: _clerkId, ...rest } = user;
+    return {
+      ...rest,
+      avatar_url: this.avatarFor(user, avatars),
+    };
+  }
+
+  private applyOrganizer<T extends { created_by_user?: AvatarSubject | null }>(
+    event: T,
+    avatars: Map<string, string | null>,
+  ): T {
+    if (!event.created_by_user) {
+      return event;
+    }
+    return {
+      ...event,
+      created_by_user: this.presentUser(event.created_by_user, avatars),
+    };
+  }
+
+  private async withOrganizerAvatars<T extends { created_by_user?: AvatarSubject | null }>(events: T[]): Promise<T[]> {
+    const avatars = await this.avatarMap(events.map((event) => event.created_by_user));
+    return events.map((event) => this.applyOrganizer(event, avatars));
   }
 
   private async withFavorites<T extends { id: string }>(userId: string | undefined, events: T[]) {

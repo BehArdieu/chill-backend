@@ -83,7 +83,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Profil public d\'un utilisateur' })
-  @ApiResponse({ status: 200, description: '{ id, name, passions }' })
+  @ApiResponse({ status: 200, description: '{ id, name, passions, avatar_url }' })
   @ApiResponse({ status: 401, description: 'Non authentifié' })
   @ApiResponse({ status: 404, description: 'Utilisateur non trouvé' })
   async findOne(@Param('id') id: string) {

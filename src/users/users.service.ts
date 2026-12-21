@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { ClerkAvatarService } from './clerk-avatar.service';
 import { toMyEvent } from './my-event';
 import { publicProfileSelect, toPublicProfile } from './public-profile';
 
@@ -16,19 +17,26 @@ const profileSelect = {
 
 @Injectable()
 export class UsersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private clerkAvatars: ClerkAvatarService,
+  ) {}
 
   async findById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
-      select: publicProfileSelect,
+      select: {
+        ...publicProfileSelect,
+        clerk_id: true,
+      },
     });
 
     if (!user) {
       throw new NotFoundException('Utilisateur non trouvé');
     }
 
-    return toPublicProfile(user);
+    const avatar_url = await this.clerkAvatars.remember(user);
+    return toPublicProfile({ ...user, avatar_url });
   }
 
   async update(id: string, updateUserDto: UpdateUserDto, currentUserId: string) {

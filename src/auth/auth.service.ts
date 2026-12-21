@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { ClerkAvatarService } from '../users/clerk-avatar.service';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -12,6 +13,7 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private usersService: UsersService,
+    private clerkAvatars: ClerkAvatarService,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -142,6 +144,7 @@ export class AuthService {
       last_name: true,
       is_active: true,
       clerk_id: true,
+      avatar_url: true,
     } as const;
 
     const existingByClerk = await this.prisma.user.findUnique({
@@ -149,7 +152,7 @@ export class AuthService {
       select: userSelect,
     });
     if (existingByClerk) {
-      return existingByClerk.is_active ? existingByClerk : null;
+      return existingByClerk.is_active ? this.withStoredAvatar(existingByClerk) : null;
     }
 
     const profile = await this.resolveClerkProfile(clerkId, payload);
@@ -167,7 +170,7 @@ export class AuthService {
       if (!existingByEmail.is_active) {
         return null;
       }
-      return this.prisma.user.update({
+      const linked = await this.prisma.user.update({
         where: { id: existingByEmail.id },
         data: {
           clerk_id: clerkId,
@@ -176,10 +179,11 @@ export class AuthService {
         },
         select: userSelect,
       });
+      return this.withStoredAvatar(linked);
     }
 
     const username = await this.allocateUsername(profile.email, clerkId);
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         email: profile.email,
         username,
@@ -192,6 +196,12 @@ export class AuthService {
       },
       select: userSelect,
     });
+    return this.withStoredAvatar(created);
+  }
+
+  private async withStoredAvatar<T extends { id: string; clerk_id: string | null; avatar_url: string | null }>(user: T): Promise<T> {
+    const avatar_url = await this.clerkAvatars.remember(user);
+    return avatar_url === user.avatar_url ? user : { ...user, avatar_url };
   }
 
   private async resolveClerkProfile(
