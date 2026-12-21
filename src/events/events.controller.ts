@@ -95,7 +95,7 @@ export class EventsController {
   @Get(':id')
   @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Détails d\'un événement' })
-  @ApiResponse({ status: 200, description: 'Détails de l\'événement' })
+  @ApiResponse({ status: 200, description: 'Détails de l\'événement, avec avatar_url de l\'organisateur et de chaque inscrit' })
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })
   async findOne(@Param('id') id: string, @Request() req) {
     const event = await this.eventsService.findOne(id, req.user?.id);
@@ -297,7 +297,7 @@ export class EventsController {
   @ApiQuery({ name: 'status', required: false, description: 'Statut de participation' })
   @ApiQuery({ name: 'limit', required: false, description: 'Nombre de résultats' })
   @ApiQuery({ name: 'offset', required: false, description: 'Décalage' })
-  @ApiResponse({ status: 200, description: 'Liste des participants' })
+  @ApiResponse({ status: 200, description: 'Liste des participants, chacun avec user.avatar_url' })
   async getParticipants(
     @Param('id') id: string,
     @Query('status') status?: string,

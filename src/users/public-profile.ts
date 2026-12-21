@@ -3,6 +3,7 @@ export const publicProfileSelect = {
   username: true,
   first_name: true,
   last_name: true,
+  avatar_url: true,
   passions: true,
 } as const;
 
@@ -11,8 +12,9 @@ export function toPublicProfile(user: {
   username: string;
   first_name: string;
   last_name: string;
+  avatar_url?: string | null;
   passions: string[];
-}): { id: string; name: string; passions: string[] } {
+}): { id: string; name: string; avatar_url: string | null; passions: string[] } {
   const name = [user.first_name, user.last_name]
     .map((part) => part.trim())
     .filter(Boolean)
@@ -21,6 +23,7 @@ export function toPublicProfile(user: {
   return {
     id: user.id,
     name: name || user.username,
+    avatar_url: user.avatar_url?.trim() || null,
     passions: user.passions,
   };
 }

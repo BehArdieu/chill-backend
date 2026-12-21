@@ -7,10 +7,12 @@ describe('profil public', () => {
       username: 'ada',
       first_name: 'Ada',
       last_name: 'Lovelace',
+      avatar_url: 'https://img.clerk.com/ada.png',
       passions: ['art', 'tech'],
     })).toEqual({
       id: 'user-1',
       name: 'Ada Lovelace',
+      avatar_url: 'https://img.clerk.com/ada.png',
       passions: ['art', 'tech'],
     });
   });
@@ -21,12 +23,14 @@ describe('profil public', () => {
       username: 'ada',
       first_name: '  ',
       last_name: '',
+      avatar_url: '  ',
       passions: [],
-    }).name).toBe('ada');
+    })).toMatchObject({ name: 'ada', avatar_url: null });
   });
 
   it('ne sélectionne aucun champ secret', () => {
     expect(Object.keys(publicProfileSelect).sort()).toEqual([
+      'avatar_url',
       'first_name',
       'id',
       'last_name',
