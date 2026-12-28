@@ -133,7 +133,7 @@ describe('ModerationService', () => {
     expect(text).not.toMatch(/token|jwt|password|secret|bearer/i);
   });
 
-  it('garde le signalement si l’e-mail échoue ou si SMTP n’est pas configuré', async () => {
+  it('garde le signalement si l’e-mail échoue ou si l’envoi n’est pas configuré', async () => {
     const errorLog = jest.spyOn(Logger.prototype, 'error').mockImplementation();
     const failed = build({
       event: { created_by: other },
