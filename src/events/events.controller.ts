@@ -293,12 +293,14 @@ export class EventsController {
   }
 
   @Get(':id/participants')
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Participants d\'un événement' })
   @ApiQuery({ name: 'status', required: false, description: 'Statut de participation' })
   @ApiQuery({ name: 'limit', required: false, description: 'Nombre de résultats' })
   @ApiQuery({ name: 'offset', required: false, description: 'Décalage' })
   @ApiResponse({ status: 200, description: 'Liste des participants, chacun avec user.avatar_url' })
   async getParticipants(
+    @Request() req,
     @Param('id') id: string,
     @Query('status') status?: string,
     @Query('limit') limit: string = '20',
@@ -309,6 +311,7 @@ export class EventsController {
       status,
       parseInt(limit),
       parseInt(offset),
+      req.user?.id,
     );
 
     return {

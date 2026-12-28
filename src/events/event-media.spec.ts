@@ -34,6 +34,7 @@ function harness(row: { created_by: string; is_active: boolean } | null = { crea
   const prisma = {
     $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx),
     $queryRaw: async () => [],
+    userBlock: { findMany: async () => [] },
     event: {
       findUnique: async () => detail,
       create: async (args: { data: Record<string, unknown> }) => {

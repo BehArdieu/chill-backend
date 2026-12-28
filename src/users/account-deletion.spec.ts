@@ -158,9 +158,15 @@ describe('AccountDeletionService', () => {
     expect(tx.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: userId },
-        data: expect.objectContaining({ is_active: false, clerk_id: null, password: null }),
+        data: expect.objectContaining({
+          is_active: false,
+          clerk_id: null,
+          password: null,
+          expo_push_token: null,
+        }),
       }),
     );
+    expect(JSON.stringify(result)).not.toMatch(/sk_|clerk_id|password|token/i);
   });
 
   it('supprime les données personnelles mais jamais les billets ni les paiements', async () => {
@@ -235,19 +241,37 @@ describe('AccountDeletionService', () => {
     );
   });
 
-  it('ne fait pas échouer la suppression si Clerk est injoignable', async () => {
+  it('refuse avec 503, sans anonymiser, si Clerk est injoignable', async () => {
     process.env.CLERK_SECRET_KEY = 'sk_test_x';
     global.fetch = jest.fn(async () => {
       throw new Error('réseau');
     }) as never;
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { service, prisma, tx } = build({ userRow: { id: userId, clerk_id: 'user_abc' } });
+
+    await expect(service.deleteAccount(userId)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.user.update).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('refuse avec 503 si le compte Clerk ne peut pas être supprimé faute de clé', async () => {
+    delete process.env.CLERK_SECRET_KEY;
+    const { service, prisma } = build({ userRow: { id: userId, clerk_id: 'user_abc' } });
+
+    await expect(service.deleteAccount(userId)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('accepte un compte Clerk déjà supprimé (404)', async () => {
+    process.env.CLERK_SECRET_KEY = 'sk_test_x';
+    global.fetch = jest.fn(async () => ({ ok: false, status: 404 })) as never;
     const { service } = build({ userRow: { id: userId, clerk_id: 'user_abc' } });
 
     await expect(service.deleteAccount(userId)).resolves.toMatchObject({
       deleted: true,
-      clerk_deleted: false,
+      clerk_deleted: true,
     });
-    errorSpy.mockRestore();
   });
 
   it('répond deleted sans rien faire si le profil n’existe plus', async () => {

@@ -25,6 +25,7 @@ describe('GET /users/:id', () => {
     passions: ['art'],
     avatar_url: null,
     clerk_id: 'user_ada',
+    is_active: true,
   };
 
   it('renvoie la photo Clerk mémorisée, sans identifiant Clerk', async () => {

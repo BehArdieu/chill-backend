@@ -15,7 +15,7 @@ import { eventCategoryForCreate, passionsForList } from '../common/passion-slugs
 import { creatorJoinPush, sendExpoPush } from '../notifications/expo-push';
 import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import { TicketRefundService } from './ticket-refund.service';
-import { blockedUserIds } from '../moderation/blocks';
+import { blockedUserIds, isHiddenPair } from '../moderation/blocks';
 import { ClerkAvatarService, AvatarSubject } from '../users/clerk-avatar.service';
 
 function withParticipantCount<T extends { _count: { participants: number } }>(event: T) {
@@ -347,18 +347,26 @@ export class EventsService {
     if (!event || !event.is_active) {
       throw new NotFoundException('Événement non trouvé');
     }
+    if (await isHiddenPair(this.prisma, userId, event.created_by)) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+
+    const hidden = new Set(await blockedUserIds(this.prisma, userId));
+    const visibleParticipants = event.participants.filter(
+      (participant) => !hidden.has(participant.user.id),
+    );
 
     const [presentedList, avatars] = await Promise.all([
       this.withFavorites(userId, [withParticipantCount(event)]),
       this.avatarMap([
         event.created_by_user,
-        ...event.participants.map((participant) => participant.user),
+        ...visibleParticipants.map((participant) => participant.user),
       ]),
     ]);
     const presented = presentedList[0];
     return {
       ...this.applyOrganizer(presented, avatars),
-      participants: event.participants.map((participant) => ({
+      participants: visibleParticipants.map((participant) => ({
         id: participant.user.id,
         name: participantName(participant.user),
         avatar_url: this.avatarFor(participant.user, avatars),
@@ -552,6 +560,9 @@ export class EventsService {
       if (isEventOrganizer(event.created_by, userId)) {
         throw new ForbiddenException('Vous ne pouvez pas rejoindre un événement que vous organisez');
       }
+      if (await isHiddenPair(this.prisma, userId, event.created_by)) {
+        throw new NotFoundException('Événement non trouvé');
+      }
       if (!event.is_active) {
         throw new ConflictException('Événement annulé');
       }
@@ -743,18 +754,31 @@ export class EventsService {
     }
   }
 
-  async getParticipants(id: string, status?: string, limit: number = 20, offset: number = 0) {
+  async getParticipants(
+    id: string,
+    status?: string,
+    limit: number = 20,
+    offset: number = 0,
+    userId?: string,
+  ) {
     const event = await this.prisma.event.findUnique({
       where: { id },
-      select: { is_active: true },
+      select: { is_active: true, created_by: true },
     });
     if (!event || !event.is_active) {
       throw new NotFoundException('Événement non trouvé');
     }
+    if (await isHiddenPair(this.prisma, userId, event.created_by)) {
+      throw new NotFoundException('Événement non trouvé');
+    }
 
+    const hidden = await blockedUserIds(this.prisma, userId);
     const where: any = { event_id: id };
     if (status) {
       where.status = status;
+    }
+    if (hidden.length > 0) {
+      where.user_id = { notIn: hidden };
     }
 
     const participants = await this.prisma.eventParticipant.findMany({
@@ -787,10 +811,12 @@ export class EventsService {
       return [];
     }
 
+    const blocked = await blockedUserIds(this.prisma, userId);
     const events = await this.prisma.event.findMany({
       where: {
         id: { in: favorites.map((favorite) => favorite.event_id) },
         is_active: true,
+        ...(blocked.length > 0 ? { created_by: { notIn: blocked } } : {}),
       },
       select: eventListSelect,
     });
