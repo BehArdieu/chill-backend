@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { EventMessagesService } from '../events/event-messages.service';
@@ -65,11 +65,20 @@ describe('helpers', () => {
 });
 
 describe('ModerationService', () => {
-  function build(options: { event?: unknown; message?: unknown; user?: unknown } = {}) {
+  function build(
+    options: { event?: unknown; message?: unknown; user?: unknown; mailSend?: jest.Mock } = {},
+  ) {
     const prisma = {
       event: { findUnique: jest.fn(async () => options.event ?? null) },
       eventMessage: { findUnique: jest.fn(async () => options.message ?? null) },
-      user: { findUnique: jest.fn(async () => options.user ?? null) },
+      user: {
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+          if (where.id === me) {
+            return { id: me, username: 'moi', first_name: 'Mo', last_name: 'I', is_active: true };
+          }
+          return options.user ?? null;
+        }),
+      },
       contentReport: {
         upsert: jest.fn(async () => ({ id: 'r1', status: 'open', created_at: new Date(0) })),
       },
@@ -88,7 +97,8 @@ describe('ModerationService', () => {
         ]),
       },
     };
-    return { prisma, service: new ModerationService(prisma as never) };
+    const mail = { send: options.mailSend ?? jest.fn(async () => true) };
+    return { prisma, mail, service: new ModerationService(prisma as never, mail as never) };
   }
 
   it('enregistre le signalement d’un événement d’autrui', async () => {
@@ -102,6 +112,50 @@ describe('ModerationService', () => {
         create: expect.objectContaining({ reporter_id: me, target_type: 'event', target_id: eventId, reason: 'scam', details: null }),
       }),
     );
+  });
+
+  it('envoie un e-mail au support après un nouveau signalement', async () => {
+    const { service, mail } = build({ event: { created_by: other } });
+
+    await service.report(me, report({ target_type: 'event', target_id: eventId, reason: 'scam' }) as never);
+
+    expect(mail.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: 'Nouveau signalement Lokamp — événement',
+        text: expect.stringContaining(`Identifiant : ${eventId}`),
+      }),
+    );
+    const text = (mail.send.mock.calls[0] as [{ text: string }])[0].text;
+    expect(text).toContain('Type : événement');
+    expect(text).toContain('Motif : scam');
+    expect(text).toContain(`Signalé par : Mo I (@moi, ${me})`);
+    expect(text).toContain('Date : 1970-01-01T00:00:00.000Z');
+    expect(text).not.toMatch(/token|jwt|password|secret|bearer/i);
+  });
+
+  it('garde le signalement si l’e-mail échoue ou si SMTP n’est pas configuré', async () => {
+    const errorLog = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const failed = build({
+      event: { created_by: other },
+      mailSend: jest.fn(async () => {
+        throw new Error('Invalid login');
+      }),
+    });
+
+    await expect(
+      failed.service.report(me, report({ target_type: 'event', target_id: eventId, reason: 'spam' }) as never),
+    ).resolves.toMatchObject({ id: 'r1', status: 'open' });
+    expect(failed.prisma.contentReport.upsert).toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('Échec de l’e-mail de signalement'));
+
+    const skipped = build({
+      event: { created_by: other },
+      mailSend: jest.fn(async () => false),
+    });
+    await expect(
+      skipped.service.report(me, report({ target_type: 'event', target_id: eventId, reason: 'spam' }) as never),
+    ).resolves.toMatchObject({ status: 'open' });
+    errorLog.mockRestore();
   });
 
   it('signale un message d’événement', async () => {
