@@ -184,16 +184,14 @@ STRIPE_CONNECT_WEBHOOK_SECRET="whsec_..."
 CORS_ORIGIN="http://localhost:19000"
 
 # E-mail des signalements — POST /reports
-# Destinataire par défaut : support@lokamp.app
-# Sans SMTP_HOST, SMTP_USER, SMTP_PASS ou MAIL_FROM, le signalement est enregistré
-# et l’échec d’envoi est journalisé. SMTP_PORT vaut 587 s’il est absent.
-SMTP_HOST="smtp.example.com"
-SMTP_PORT="587"
-SMTP_USER="..."
+# Envoi HTTPS Cloudflare Email Sending (port 443). Destinataire par défaut : support@lokamp.app
+# Sans CLOUDFLARE_ACCOUNT_ID, MAIL_FROM ou jeton (CLOUDFLARE_API_TOKEN, sinon SMTP_PASS),
+# le signalement est enregistré et l’échec d’envoi est journalisé.
+CLOUDFLARE_ACCOUNT_ID="0123456789abcdef0123456789abcdef"
+# CLOUDFLARE_API_TOKEN="..."
 SMTP_PASS="..."
 MAIL_FROM="Lokamp <noreply@lokamp.app>"
 # MAIL_TO="support@lokamp.app"
-# SMTP_SECURE="false"
 ```
 
 ## 🏗️ Architecture

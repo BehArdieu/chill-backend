@@ -1,56 +1,83 @@
-import { inspectMailSettings, readMailSettings } from './mail-settings';
+import { inspectMailSettings, parseMailbox, readMailSettings } from './mail-settings';
+
+const ACCOUNT_ID = '0123456789abcdef0123456789abcdef';
 
 const full: Record<string, string> = {
-  SMTP_HOST: 'smtp.example.com',
-  SMTP_PORT: '587',
-  SMTP_USER: 'reports',
+  CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
   SMTP_PASS: 'secret-pass',
   MAIL_FROM: 'Lokamp <noreply@lokamp.app>',
 };
 
-describe('configuration SMTP', () => {
-  it('lit les variables, le port 587 et le destinataire support par défaut', () => {
+describe('configuration e-mail Cloudflare', () => {
+  it('réutilise SMTP_PASS et le destinataire support par défaut', () => {
     expect(readMailSettings((key) => full[key])).toEqual({
-      host: 'smtp.example.com',
-      port: 587,
-      secure: false,
-      user: 'reports',
-      pass: 'secret-pass',
-      from: 'Lokamp <noreply@lokamp.app>',
+      accountId: ACCOUNT_ID,
+      token: 'secret-pass',
+      from: { address: 'noreply@lokamp.app', name: 'Lokamp' },
+      fromDisplay: 'Lokamp <noreply@lokamp.app>',
       to: 'support@lokamp.app',
+      toDisplay: 'support@lokamp.app',
     });
   });
 
-  it('prend MAIL_TO, le port 465 et SMTP_SECURE', () => {
+  it('préfère CLOUDFLARE_API_TOKEN à SMTP_PASS et prend MAIL_TO', () => {
     expect(
-      readMailSettings((key) => ({ ...full, SMTP_PORT: '465', MAIL_TO: 'modo@lokamp.app' })[key]),
-    ).toMatchObject({ port: 465, secure: true, to: 'modo@lokamp.app' });
-    expect(readMailSettings((key) => ({ ...full, SMTP_SECURE: 'true' })[key])?.secure).toBe(true);
+      readMailSettings((key) =>
+        ({
+          ...full,
+          CLOUDFLARE_API_TOKEN: 'cf-token',
+          MAIL_TO: 'modo@lokamp.app',
+        })[key],
+      ),
+    ).toMatchObject({ token: 'cf-token', to: 'modo@lokamp.app' });
   });
 
   it('renvoie null dès qu’une variable requise manque, sans exposer les valeurs', () => {
-    for (const name of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM']) {
+    for (const name of ['CLOUDFLARE_ACCOUNT_ID', 'MAIL_FROM']) {
       const inspection = inspectMailSettings((key) => ({ ...full, [name]: '  ' })[key]);
       expect(inspection.settings).toBeNull();
       expect(inspection.missing).toContain(name);
       expect(JSON.stringify(inspection)).not.toContain('secret-pass');
     }
+
+    const noToken = inspectMailSettings((key) => ({ ...full, SMTP_PASS: '' })[key]);
+    expect(noToken.settings).toBeNull();
+    expect(noToken.missing).toEqual(expect.arrayContaining(['CLOUDFLARE_API_TOKEN', 'SMTP_PASS']));
+    expect(JSON.stringify(noToken)).not.toContain('secret-pass');
   });
 
-  it('retire les guillemets Railway et refuse un port invalide', () => {
+  it('retire les guillemets Railway et refuse un identifiant ou une adresse invalide', () => {
     expect(
       readMailSettings((key) =>
         ({
-          SMTP_HOST: '"smtp.example.com"',
-          SMTP_USER: ' reports ',
+          CLOUDFLARE_ACCOUNT_ID: `"${ACCOUNT_ID}"`,
           SMTP_PASS: "'secret-pass'",
           MAIL_FROM: ' Lokamp <noreply@lokamp.app> ',
         })[key],
       ),
-    ).toMatchObject({ host: 'smtp.example.com', user: 'reports', port: 587 });
+    ).toMatchObject({ accountId: ACCOUNT_ID, token: 'secret-pass' });
 
-    const badPort = inspectMailSettings((key) => ({ ...full, SMTP_PORT: 'abc' })[key]);
-    expect(badPort.settings).toBeNull();
-    expect(badPort.invalid).toEqual(['SMTP_PORT']);
+    const badAccount = inspectMailSettings((key) => ({ ...full, CLOUDFLARE_ACCOUNT_ID: 'not-an-id' })[key]);
+    expect(badAccount.settings).toBeNull();
+    expect(badAccount.invalid).toEqual(['CLOUDFLARE_ACCOUNT_ID']);
+
+    const badFrom = inspectMailSettings((key) => ({ ...full, MAIL_FROM: 'pas-une-adresse' })[key]);
+    expect(badFrom.settings).toBeNull();
+    expect(badFrom.invalid).toEqual(['MAIL_FROM']);
+  });
+});
+
+describe('parseMailbox', () => {
+  it('lit une adresse seule ou un nom d’affichage', () => {
+    expect(parseMailbox('noreply@lokamp.app')).toBe('noreply@lokamp.app');
+    expect(parseMailbox('Lokamp <noreply@lokamp.app>')).toEqual({
+      address: 'noreply@lokamp.app',
+      name: 'Lokamp',
+    });
+    expect(parseMailbox('"Lokamp Support" <noreply@lokamp.app>')).toEqual({
+      address: 'noreply@lokamp.app',
+      name: 'Lokamp Support',
+    });
+    expect(parseMailbox('invalide')).toBeNull();
   });
 });

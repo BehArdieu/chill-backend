@@ -1,35 +1,61 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createTransport, Transporter } from 'nodemailer';
-import { inspectMailSettings, MailSettings } from './mail-settings';
+import { cloudflareSendUrl, inspectMailSettings, MailSettings } from './mail-settings';
 
 export type OutgoingMail = {
   subject: string;
   text: string;
 };
 
-/** Résumé d’erreur SMTP sans identifiants ni contenu du message. */
+const SEND_TIMEOUT_MS = 15_000;
+
+export class MailSendError extends Error {
+  readonly status?: number;
+  readonly cfCode?: number;
+  readonly cfMessage?: string;
+
+  constructor(
+    message: string,
+    details: { status?: number; cfCode?: number; cfMessage?: string } = {},
+  ) {
+    super(message);
+    this.name = 'MailSendError';
+    this.status = details.status;
+    this.cfCode = details.cfCode;
+    this.cfMessage = details.cfMessage;
+  }
+}
+
+/** Résumé d’erreur d’envoi sans identifiants ni contenu du message. */
 export function describeMailError(error: unknown): string {
   if (!(error instanceof Error)) {
     return 'erreur inconnue';
   }
+  const status = error instanceof MailSendError ? error.status : (error as { status?: number }).status;
+  const cfCode = error instanceof MailSendError ? error.cfCode : undefined;
+  const cfMessage = error instanceof MailSendError ? error.cfMessage : undefined;
   const code = (error as { code?: string }).code;
-  const responseCode = (error as { responseCode?: number }).responseCode;
   return [
     `name=${error.name}`,
     code ? `code=${code}` : null,
-    responseCode ? `smtp=${responseCode}` : null,
+    status ? `http=${status}` : null,
+    cfCode ? `cf=${cfCode}` : null,
+    cfMessage ? `cf_message=${cfMessage}` : null,
     `message=${error.message}`,
   ]
     .filter(Boolean)
     .join(' ');
 }
 
+type CloudflareSendResponse = {
+  success?: boolean;
+  errors?: Array<{ code?: number; message?: string }>;
+  result?: { message_id?: string } | null;
+};
+
 @Injectable()
 export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
-  private transporter: Transporter | null = null;
-  private transporterKey: string | null = null;
 
   constructor(private readonly config: ConfigService) {}
 
@@ -37,7 +63,7 @@ export class MailService implements OnModuleInit {
     const { settings, missing, invalid } = inspectMailSettings((key) => this.config.get<string>(key));
     if (settings) {
       this.logger.log(
-        `Envoi d’e-mails prêt : host=${settings.host} port=${settings.port} from=${settings.from} to=${settings.to}`,
+        `Envoi d’e-mails prêt : api=cloudflare from=${settings.fromDisplay} to=${settings.toDisplay}`,
       );
       return;
     }
@@ -51,7 +77,8 @@ export class MailService implements OnModuleInit {
   }
 
   /**
-   * Envoie un e-mail texte. Lève si SMTP est configuré et que l’envoi échoue.
+   * Envoie un e-mail texte via l’API HTTPS Cloudflare Email Sending.
+   * Lève si l’API est configurée et que l’envoi échoue.
    * Sans config, journalise et renvoie false.
    */
   async send(mail: OutgoingMail): Promise<boolean> {
@@ -59,42 +86,59 @@ export class MailService implements OnModuleInit {
     if (!settings) {
       const { missing, invalid } = inspectMailSettings((key) => this.config.get<string>(key));
       this.logger.warn(
-        `E-mail non envoyé : SMTP incomplet. Variables manquantes : ${missing.join(', ') || 'aucune'}. Variables invalides : ${invalid.join(', ') || 'aucune'}.`,
+        `E-mail non envoyé : API Cloudflare incomplète. Variables manquantes : ${missing.join(', ') || 'aucune'}. Variables invalides : ${invalid.join(', ') || 'aucune'}.`,
       );
       return false;
     }
 
-    await this.transport(settings).sendMail({
-      from: settings.from,
-      to: settings.to,
-      subject: mail.subject,
-      text: mail.text,
-    });
+    await this.postCloudflare(settings, mail);
     return true;
   }
 
   private settings() {
-    return readSettings(this.config);
+    return inspectMailSettings((key) => this.config.get<string>(key)).settings;
   }
 
-  private transport(settings: MailSettings) {
-    const key = `${settings.host}:${settings.port}:${settings.secure}:${settings.user}`;
-    if (!this.transporter || this.transporterKey !== key) {
-      this.transporter = createTransport({
-        host: settings.host,
-        port: settings.port,
-        secure: settings.secure,
-        auth: { user: settings.user, pass: settings.pass },
-        connectionTimeout: 10_000,
-        greetingTimeout: 10_000,
-        socketTimeout: 15_000,
+  private async postCloudflare(settings: MailSettings, mail: OutgoingMail) {
+    let response: Response;
+    try {
+      response = await fetch(cloudflareSendUrl(settings.accountId), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${settings.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: settings.from,
+          to: settings.to,
+          subject: mail.subject,
+          text: mail.text,
+        }),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
-      this.transporterKey = key;
+    } catch (error) {
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      throw new MailSendError(timedOut ? 'Délai d’envoi dépassé' : 'Connexion à l’API Cloudflare impossible', {
+        cfMessage: error instanceof Error ? error.name : undefined,
+      });
     }
-    return this.transporter;
+
+    const payload = await readJson(response);
+    const firstError = payload?.errors?.[0];
+    if (!response.ok || payload?.success !== true) {
+      throw new MailSendError(firstError?.message || `HTTP ${response.status}`, {
+        status: response.status,
+        cfCode: firstError?.code,
+        cfMessage: firstError?.message,
+      });
+    }
   }
 }
 
-function readSettings(config: ConfigService) {
-  return inspectMailSettings((key) => config.get<string>(key)).settings;
+async function readJson(response: Response): Promise<CloudflareSendResponse | null> {
+  try {
+    return (await response.json()) as CloudflareSendResponse;
+  } catch {
+    return null;
+  }
 }
