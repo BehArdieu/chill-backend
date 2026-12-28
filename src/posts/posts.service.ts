@@ -253,6 +253,7 @@ export class PostsService {
       throw new ForbiddenException('Non autorisé à supprimer ce post');
     }
 
+    await this.prisma.reaction.deleteMany({ where: { post_id: id } });
     await this.prisma.post.delete({
       where: { id },
     });

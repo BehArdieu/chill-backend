@@ -24,6 +24,18 @@ describe('CreateReportDto', () => {
     expect(dto.details).toBe('bizarre');
   });
 
+  it('accepte les identifiants UUID déjà renvoyés par l’API, y compris hors variante RFC', async () => {
+    const seedIds = [
+      '12345678-1234-1234-1234-123456789012',
+      '11111111-1111-1111-1111-111111111111',
+      'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    ];
+
+    for (const target_id of seedIds) {
+      expect(await validate(report({ target_type: 'event', target_id, reason: 'spam' }))).toHaveLength(0);
+    }
+  });
+
   it('rejette un type, un motif ou un identifiant inconnu, et des précisions trop longues', async () => {
     const bad = [
       { target_type: 'post', target_id: eventId, reason: 'spam' },
