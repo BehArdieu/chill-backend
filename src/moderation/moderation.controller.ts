@@ -26,7 +26,7 @@ export class ModerationController {
   @Post('reports')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Signaler un événement, un message d’événement ou un utilisateur' })
-  @ApiResponse({ status: 201, description: '{ id, status, created_at }. Un second signalement de la même cible met à jour le motif.' })
+  @ApiResponse({ status: 201, description: '{ id, status, created_at }. Un second signalement de la même cible met à jour le motif. Un e-mail part vers le support ; s’il échoue, le signalement reste enregistré.' })
   @ApiResponse({ status: 400, description: 'Motif invalide, ou signalement de soi-même / de son propre contenu' })
   @ApiResponse({ status: 404, description: 'Cible introuvable' })
   async report(@Body() dto: CreateReportDto, @Request() req) {

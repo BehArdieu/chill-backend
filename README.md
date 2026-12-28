@@ -86,7 +86,7 @@ npm run test:cov        # Couverture de tests
 - `DELETE /users/:id/block` - Débloquer un utilisateur
 
 ### Modération
-- `POST /reports` - Signaler un événement, un message d’événement ou un utilisateur
+- `POST /reports` - Signaler un événement, un message d’événement ou un utilisateur. Un e-mail part vers le support ; s’il échoue, le signalement reste enregistré.
 
 ### Communautés
 - `GET /communities` - Liste des communautés
@@ -182,6 +182,18 @@ STRIPE_CONNECT_WEBHOOK_SECRET="whsec_..."
 
 # CORS
 CORS_ORIGIN="http://localhost:19000"
+
+# E-mail des signalements — POST /reports
+# Destinataire par défaut : support@lokamp.app
+# Sans SMTP_HOST, SMTP_USER, SMTP_PASS ou MAIL_FROM, le signalement est enregistré
+# et l’échec d’envoi est journalisé. SMTP_PORT vaut 587 s’il est absent.
+SMTP_HOST="smtp.example.com"
+SMTP_PORT="587"
+SMTP_USER="..."
+SMTP_PASS="..."
+MAIL_FROM="Lokamp <noreply@lokamp.app>"
+# MAIL_TO="support@lokamp.app"
+# SMTP_SECURE="false"
 ```
 
 ## 🏗️ Architecture
@@ -194,6 +206,8 @@ CORS_ORIGIN="http://localhost:19000"
 - **PostsModule** - Publications
 - **MessagesModule** - Messagerie
 - **NotificationsModule** - Notifications
+- **ModerationModule** - Signalements et blocages
+- **MailModule** - Envoi SMTP des e-mails de signalement
 
 ### Services
 - **PrismaService** - Base de données

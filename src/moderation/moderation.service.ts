@@ -1,15 +1,23 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { describeMailError, MailService } from '../mail/mail.service';
 import { CreateReportDto } from './dto/create-report.dto';
 import { cleanReportDetails, isSelf } from './moderation';
+import { buildReportEmail } from './report-email';
 
 @Injectable()
 export class ModerationService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(ModerationService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+  ) {}
 
   async report(reporterId: string, dto: CreateReportDto) {
     if (dto.target_type === 'user' && isSelf(reporterId, dto.target_id)) {
@@ -39,6 +47,7 @@ export class ModerationService {
       update: { reason: dto.reason, details },
       select: { id: true, status: true, created_at: true },
     });
+    await this.notifySupport(reporterId, dto, report.created_at);
     return report;
   }
 
@@ -88,6 +97,29 @@ export class ModerationService {
           row.blocked.username,
         blocked_at: row.created_at,
       }));
+  }
+
+  /** L’échec d’e-mail ne doit jamais faire échouer le signalement déjà enregistré. */
+  private async notifySupport(reporterId: string, dto: CreateReportDto, reportedAt: Date) {
+    try {
+      const reporter = await this.prisma.user.findUnique({
+        where: { id: reporterId },
+        select: { username: true, first_name: true, last_name: true },
+      });
+      const mail = buildReportEmail({
+        targetType: dto.target_type,
+        targetId: dto.target_id,
+        reason: dto.reason,
+        reporterId,
+        reporter,
+        reportedAt,
+      });
+      await this.mail.send(mail);
+    } catch (error) {
+      this.logger.error(
+        `Échec de l’e-mail de signalement type=${dto.target_type} id=${dto.target_id} : ${describeMailError(error)}`,
+      );
+    }
   }
 
   /** Renvoie l’auteur de la cible (null pour un utilisateur) ou lève 404. */
