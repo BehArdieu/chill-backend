@@ -77,9 +77,16 @@ npm run test:cov        # Couverture de tests
 ### Utilisateurs
 - `GET /users/:id` - Profil utilisateur
 - `PUT /users/:id` - Modifier le profil
+- `DELETE /users/me` - Supprimer le compte (auth) : anonymise le profil, messages, jeton push ; supprime l’utilisateur Clerk
 - `GET /users/search` - Rechercher des utilisateurs
 - `GET /users/:id/communities` - Communautés de l'utilisateur
 - `GET /users/:id/events` - Événements de l'utilisateur
+- `GET /users/me/blocks` - Utilisateurs bloqués
+- `POST /users/:id/block` - Bloquer un utilisateur
+- `DELETE /users/:id/block` - Débloquer un utilisateur
+
+### Modération
+- `POST /reports` - Signaler un événement, un message d’événement ou un utilisateur
 
 ### Communautés
 - `GET /communities` - Liste des communautés

@@ -4,6 +4,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { ClerkAvatarService } from './clerk-avatar.service';
 import { toMyEvent } from './my-event';
 import { publicProfileSelect, toPublicProfile } from './public-profile';
+import { isHiddenPair } from '../moderation/blocks';
 
 const profileSelect = {
   id: true,
@@ -22,16 +23,21 @@ export class UsersService {
     private clerkAvatars: ClerkAvatarService,
   ) {}
 
-  async findById(id: string) {
+  async findById(id: string, viewerId?: string) {
+    if (await isHiddenPair(this.prisma, viewerId, id)) {
+      throw new NotFoundException('Utilisateur non trouvé');
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id },
       select: {
         ...publicProfileSelect,
         clerk_id: true,
+        is_active: true,
       },
     });
 
-    if (!user) {
+    if (!user || !user.is_active) {
       throw new NotFoundException('Utilisateur non trouvé');
     }
 

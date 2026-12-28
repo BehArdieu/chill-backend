@@ -3,7 +3,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { sendExpoPush } from '../notifications/expo-push';
 import { INBOX_TYPES, saveInboxNotification } from '../notifications/inbox';
 import { isEventOrganizer } from './event-capacity';
-import { blockedUserIds } from '../moderation/blocks';
+import { blockedUserIds, isHiddenPair } from '../moderation/blocks';
 import { canAccessEventMessages, messagePush, messagePushRecipients, toEventMessage } from './event-message';
 
 const authorSelect = {
@@ -105,6 +105,10 @@ export class EventMessagesService {
       select: { created_by: true, is_active: true },
     });
     if (!event) {
+      throw new NotFoundException('Événement non trouvé');
+    }
+
+    if (await isHiddenPair(this.prisma, userId, event.created_by)) {
       throw new NotFoundException('Événement non trouvé');
     }
 

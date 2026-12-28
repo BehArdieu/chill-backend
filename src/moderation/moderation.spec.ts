@@ -152,13 +152,24 @@ describe('ModerationService', () => {
 });
 
 describe('blockedUserIds', () => {
-  it('renvoie les identifiants bloqués, et rien pour un visiteur anonyme', async () => {
-    const findMany = jest.fn(async () => [{ blocked_id: other }]);
+  it('masque dans les deux sens, et rien pour un visiteur anonyme', async () => {
+    const findMany = jest.fn(async () => [
+      { blocker_id: me, blocked_id: other },
+      { blocker_id: '33333333-3333-4333-8333-333333333333', blocked_id: me },
+    ]);
     const prisma = { userBlock: { findMany } };
 
-    await expect(blockedUserIds(prisma as never, me)).resolves.toEqual([other]);
+    await expect(blockedUserIds(prisma as never, me)).resolves.toEqual([
+      other,
+      '33333333-3333-4333-8333-333333333333',
+    ]);
     await expect(blockedUserIds(prisma as never, undefined)).resolves.toEqual([]);
     expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ blocker_id: me }, { blocked_id: me }] },
+      }),
+    );
   });
 });
 
@@ -167,7 +178,7 @@ describe('fil de messages et blocage', () => {
     const findMany = jest.fn(async () => []);
     const prisma = {
       event: { findUnique: jest.fn(async () => ({ created_by: me, is_active: true })) },
-      userBlock: { findMany: jest.fn(async () => [{ blocked_id: other }]) },
+      userBlock: { findMany: jest.fn(async () => [{ blocker_id: me, blocked_id: other }]) },
       eventMessage: { findMany },
       user: { findMany: jest.fn(async () => []) },
     };
@@ -197,13 +208,33 @@ describe('fil de messages et blocage', () => {
       expect.objectContaining({ where: { event_id: eventId } }),
     );
   });
+
+  it('masque aussi les messages de la personne qui m’a bloqué', async () => {
+    const findMany = jest.fn(async () => []);
+    const prisma = {
+      event: { findUnique: jest.fn(async () => ({ created_by: me, is_active: true })) },
+      userBlock: { findMany: jest.fn(async () => [{ blocker_id: other, blocked_id: me }]) },
+      eventMessage: { findMany },
+      user: { findMany: jest.fn(async () => []) },
+    };
+
+    await new EventMessagesService(prisma as never).list(eventId, me);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { event_id: eventId, author_id: { notIn: [other] } },
+      }),
+    );
+  });
 });
 
 describe('liste des événements et blocage', () => {
   function build(blocked: string[]) {
     const findMany = jest.fn(async () => []);
     const prisma = {
-      userBlock: { findMany: jest.fn(async () => blocked.map((blocked_id) => ({ blocked_id }))) },
+      userBlock: {
+        findMany: jest.fn(async () => blocked.map((blocked_id) => ({ blocker_id: me, blocked_id }))),
+      },
       event: { findMany },
       eventFavorite: { findMany: jest.fn(async () => []) },
     };
@@ -229,5 +260,26 @@ describe('liste des événements et blocage', () => {
 
     const where = (findMany.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where;
     expect(where).not.toHaveProperty('created_by');
+  });
+
+  it('répond 404 si l’organisateur est masqué par un blocage', async () => {
+    const prisma = {
+      userBlock: {
+        findMany: jest.fn(async () => [{ blocker_id: other, blocked_id: me }]),
+      },
+      event: {
+        findUnique: jest.fn(async () => ({
+          id: eventId,
+          is_active: true,
+          created_by: other,
+          created_by_user: { id: other },
+          participants: [],
+          _count: { participants: 0 },
+        })),
+      },
+    };
+    const service = new EventsService(prisma as never, {} as never, {} as never);
+
+    await expect(service.findOne(eventId, me)).rejects.toBeInstanceOf(NotFoundException);
   });
 });

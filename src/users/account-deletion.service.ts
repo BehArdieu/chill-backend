@@ -28,11 +28,21 @@ export class AccountDeletionService {
       return { deleted: true, cancelled_events: 0, clerk_deleted: false };
     }
 
+    if (user.clerk_id && !process.env.CLERK_SECRET_KEY) {
+      throw new ServiceUnavailableException('Suppression du compte indisponible, réessaie dans un instant');
+    }
+
     // Les billets payés d’un événement à venir sont remboursés par l’annulation
     // (même chemin que l’annulation par l’organisateur, reprise Stripe incluse).
     const cancelled = await this.cancelUpcomingEvents(userId);
     // Avant toute écriture : un PaymentIntent encore ouvert pourrait être payé après coup.
     await this.voidPendingTickets(userId);
+
+    // Clerk d’abord : si ça échoue, le profil reste utilisable et l’app peut réessayer.
+    const clerkDeleted = await this.deleteClerkUser(user.clerk_id);
+    if (user.clerk_id && !clerkDeleted) {
+      throw new ServiceUnavailableException('Suppression du compte indisponible, réessaie dans un instant');
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.eventParticipant.deleteMany({ where: { user_id: userId } });
@@ -57,7 +67,6 @@ export class AccountDeletionService {
       });
     });
 
-    const clerkDeleted = await this.deleteClerkUser(user.clerk_id);
     return { deleted: true, cancelled_events: cancelled, clerk_deleted: clerkDeleted };
   }
 
@@ -111,10 +120,13 @@ export class AccountDeletionService {
     }
   }
 
-  /** Supprime aussi le compte Clerk quand CLERK_SECRET_KEY est présent. N’échoue jamais. */
+  /** Sans clerk_id : rien à faire côté Clerk. 404 : déjà supprimé. */
   private async deleteClerkUser(clerkId: string | null): Promise<boolean> {
+    if (!clerkId) {
+      return false;
+    }
     const secret = process.env.CLERK_SECRET_KEY;
-    if (!clerkId || !secret) {
+    if (!secret) {
       return false;
     }
     try {
@@ -122,7 +134,6 @@ export class AccountDeletionService {
         `https://api.clerk.com/v1/users/${encodeURIComponent(clerkId)}`,
         { method: 'DELETE', headers: { Authorization: `Bearer ${secret}` } },
       );
-      // 404 : déjà supprimé côté Clerk.
       return response.ok || response.status === 404;
     } catch {
       console.error('Suppression du compte Clerk non aboutie');
