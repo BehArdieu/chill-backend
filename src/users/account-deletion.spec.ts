@@ -185,6 +185,9 @@ describe('AccountDeletionService', () => {
         'anonymize',
       ]),
     );
+    expect(tx.reaction.deleteMany).toHaveBeenCalledWith({
+      where: { OR: [{ user_id: userId }, { post: { author_id: userId } }] },
+    });
     expect(Object.keys(tx)).not.toContain('eventTicket');
     expect(Object.keys(tx)).not.toContain('stripeConnectAccount');
   });

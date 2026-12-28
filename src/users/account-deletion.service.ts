@@ -51,7 +51,10 @@ export class AccountDeletionService {
       await tx.eventMessage.deleteMany({ where: { author_id: userId } });
       await tx.notification.deleteMany({ where: { user_id: userId } });
       await tx.communityMember.deleteMany({ where: { user_id: userId } });
-      await tx.reaction.deleteMany({ where: { user_id: userId } });
+      // Les réactions des autres sur ses posts bloquent post.deleteMany si la FK prod n’est pas en CASCADE.
+      await tx.reaction.deleteMany({
+        where: { OR: [{ user_id: userId }, { post: { author_id: userId } }] },
+      });
       await tx.media.deleteMany({ where: { user_id: userId } });
       await tx.message.deleteMany({
         where: { OR: [{ sender_id: userId }, { receiver_id: userId }] },

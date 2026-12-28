@@ -9,7 +9,9 @@ export class CreateReportDto {
   target_type: (typeof REPORT_TARGET_TYPES)[number];
 
   @ApiProperty({ description: 'Identifiant de l’événement, du message ou de l’utilisateur signalé' })
-  @IsUUID()
+  // Les ids seed de prod (ex. 12345678-1234-…) sont des UUID Postgres valides,
+  // mais hors variante RFC : `@IsUUID()` les refuse alors que le reste de l’API les accepte.
+  @IsUUID('loose')
   target_id: string;
 
   @ApiProperty({ enum: REPORT_REASONS })
