@@ -5,6 +5,7 @@ import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { cancellationPush, cancellationRecipients } from './event-cancel';
 import { isEventOrganizer, joinConflict, maxParticipantsFits, participantName, spotsLeft } from './event-capacity';
+import { eventAlreadyStarted, isEventStarted } from './event-past';
 import { eventsInFavoriteOrder, withIsFavorite } from './event-favorite';
 import { EVENT_CURRENCY, isPriceChange, joinRequiresPayment, paidEventNeedsOnboarding } from './event-price';
 import { paymentRequired } from '../stripe/ticket-payment.errors';
@@ -545,10 +546,11 @@ export class EventsService {
           max_participants: number | null;
           is_active: boolean;
           price_cents: number;
+          start_date: Date | string;
         }>
       >`
         SELECT "id"::text AS id, "created_by"::text AS created_by, "max_participants", "is_active",
-               "price_cents"
+               "price_cents", "start_date"
         FROM "events"
         WHERE "id"::text = ${id}
         FOR UPDATE
@@ -565,6 +567,9 @@ export class EventsService {
       }
       if (!event.is_active) {
         throw new ConflictException('Événement annulé');
+      }
+      if (isEventStarted(event.start_date)) {
+        throw eventAlreadyStarted();
       }
       if (joinRequiresPayment(event.price_cents)) {
         throw paymentRequired();

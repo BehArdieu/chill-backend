@@ -174,7 +174,7 @@ export class EventsController {
   @ApiResponse({ status: 200, description: 'Participation réussie' })
   @ApiResponse({ status: 402, description: 'Événement payant : code payment_required, aucune participation' })
   @ApiResponse({ status: 403, description: 'L’organisateur ne peut pas rejoindre son événement' })
-  @ApiResponse({ status: 409, description: 'Déjà inscrit, complet ou annulé' })
+  @ApiResponse({ status: 409, description: 'Déjà inscrit, complet, annulé, ou déjà commencé' })
   async join(
     @Param('id') id: string,
     @Body('status') status: string = 'going',
@@ -196,7 +196,7 @@ export class EventsController {
   @ApiResponse({ status: 400, description: 'Gratuit, montant sous 50 centimes, ou créateur sans charges_enabled' })
   @ApiResponse({ status: 403, description: 'Le créateur ne peut pas acheter son billet' })
   @ApiResponse({ status: 404, description: 'Événement non trouvé' })
-  @ApiResponse({ status: 409, description: 'Annulé, complet, ou billet déjà payé' })
+  @ApiResponse({ status: 409, description: 'Annulé, complet, billet déjà payé, ou déjà commencé' })
   @ApiResponse({ status: 503, description: 'Stripe non configuré' })
   async paymentIntent(@Param('id') id: string, @Request() req) {
     const data = await this.eventTicketsService.createPaymentIntent(id, req.user.id);
