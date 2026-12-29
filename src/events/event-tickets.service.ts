@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { isEventOrganizer, participantName } from './event-capacity';
+import { eventAlreadyStarted, isEventStarted } from './event-past';
 import { joinRequiresPayment } from './event-price';
 import {
   checkInForbidden,
@@ -253,10 +254,11 @@ export class EventTicketsService {
           price_cents: number;
           currency: string;
           max_participants: number | null;
+          start_date: Date | string;
         }>
       >`
         SELECT "id"::text AS id, "created_by"::text AS created_by, "is_active",
-               "price_cents", "currency", "max_participants"
+               "price_cents", "currency", "max_participants", "start_date"
         FROM "events"
         WHERE "id"::text = ${eventId}
         FOR UPDATE
@@ -270,6 +272,9 @@ export class EventTicketsService {
       }
       if (!event.is_active) {
         throw new ConflictException('Événement annulé');
+      }
+      if (isEventStarted(event.start_date)) {
+        throw eventAlreadyStarted();
       }
       if (!joinRequiresPayment(event.price_cents)) {
         throw eventIsFree();

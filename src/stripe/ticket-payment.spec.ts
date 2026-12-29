@@ -5,6 +5,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { EventTicketsService } from '../events/event-tickets.service';
 import { TicketRefundService } from '../events/ticket-refund.service';
 import { StripePaymentApi } from './stripe-payment.api';
+import { EVENT_ALREADY_STARTED } from '../events/event-past';
 import { paymentRequired } from './ticket-payment.errors';
 import {
   applicationFeeCents,
@@ -87,6 +88,7 @@ describe('PaymentIntent d’un billet', () => {
     charges?: boolean;
     max?: number | null;
     buyerIsCreator?: boolean;
+    startDate?: Date;
     existing?: StoredTicket | null;
   }) {
     const tickets: StoredTicket[] = options?.existing ? [options.existing] : [];
@@ -99,6 +101,7 @@ describe('PaymentIntent d’un billet', () => {
       price_cents: options?.price ?? 1500,
       currency: 'EUR',
       max_participants: options?.max === undefined ? 2 : options.max,
+      start_date: options?.startDate ?? new Date(Date.now() + 60 * 60 * 1000),
     };
     const user = { stripe_customer_id: null as string | null, email: 'lea@chill.app' };
     const query = async (strings: TemplateStringsArray) => {
@@ -218,7 +221,7 @@ describe('PaymentIntent d’un billet', () => {
     expect(tickets).toHaveLength(1);
   });
 
-  it('refuse sans clé, sous 50 centimes, au créateur, si annulé, complet, déjà payé, ou sans charges', async () => {
+  it('refuse sans clé, sous 50 centimes, au créateur, si annulé, déjà commencé, complet, déjà payé, ou sans charges', async () => {
     const missing = harness({ configured: false });
     await expect(missing.service.createPaymentIntent(eventId, userId)).rejects.toMatchObject({
       response: { message: 'Stripe non configuré' },
@@ -233,6 +236,12 @@ describe('PaymentIntent d’un billet', () => {
     });
     await expect(harness({ buyerIsCreator: true }).service.createPaymentIntent(eventId, userId)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(harness({ active: false }).service.createPaymentIntent(eventId, userId)).rejects.toBeInstanceOf(ConflictException);
+    const past = harness({ startDate: new Date(Date.now() - 1000) });
+    await expect(past.service.createPaymentIntent(eventId, userId)).rejects.toMatchObject({
+      message: EVENT_ALREADY_STARTED,
+    });
+    expect(past.calls.intent).toBe(0);
+    expect(past.tickets).toHaveLength(0);
     await expect(harness({ max: 1, existing: {
       id: 'other',
       event_id: eventId,
